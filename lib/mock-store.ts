@@ -1,5 +1,5 @@
-import { COURIER_TYPES, FICHE_INSTRUCTIONS, MOCK_USERS, ORGANIZATIONAL_UNITS } from './constants';
-import { Assignment, AuditLogEntry, Courier, Decision, FicheInstructionCode, PriorityLevel, UserPermission, UserProfile } from './types';
+import { COURIER_TYPES, FICHE_INSTRUCTIONS, INITIAL_DOCUMENT_TYPES, MOCK_USERS, ORGANIZATIONAL_UNITS } from './constants';
+import { Assignment, AuditLogEntry, Courier, Decision, DocumentTypeConfig, FicheInstructionCode, PriorityLevel, UserPermission, UserProfile } from './types';
 
 const STORAGE_KEY_COURIERS = 'dfm_courrier_items_v1';
 const STORAGE_KEY_USER = 'dfm_courrier_current_user_v1';
@@ -8,6 +8,7 @@ const STORAGE_KEY_PERMISSIONS = 'dfm_courrier_direct_perms_v1';
 const STORAGE_KEY_UNITS = 'dfm_courrier_units_v1';
 const STORAGE_KEY_TYPES = 'dfm_courrier_types_v1';
 const STORAGE_KEY_USERS = 'dfm_courrier_users_v1';
+const STORAGE_KEY_DOC_CONFIGS = 'dfm_courrier_doc_configs_v1';
 
 const INITIAL_COURIERS: Courier[] = [
   {
@@ -204,6 +205,10 @@ export class DfmStore {
   }
 
   // Current Logged-in User Context
+  static getInitialUser(): UserProfile {
+    return MOCK_USERS[0];
+  }
+
   static getCurrentUser(): UserProfile {
     const saved = this.getStored<UserProfile | null>(STORAGE_KEY_USER, null);
     if (saved) return saved;
@@ -293,6 +298,38 @@ export class DfmStore {
     this.setStored(STORAGE_KEY_TYPES, list);
     const actor = this.getCurrentUser();
     this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'COURIER_TYPE_DELETED', 'CourierType', typeName, `Suppression de la catégorie de courrier: ${typeName}`);
+  }
+
+  // Configurable Document Types & Workflows
+  static getDocumentTypeConfigs(): DocumentTypeConfig[] {
+    return this.getStored<DocumentTypeConfig[]>(STORAGE_KEY_DOC_CONFIGS, INITIAL_DOCUMENT_TYPES);
+  }
+
+  static saveDocumentTypeConfig(config: DocumentTypeConfig): void {
+    const list = this.getDocumentTypeConfigs();
+    const index = list.findIndex(c => c.id === config.id);
+    if (index >= 0) {
+      list[index] = config;
+    } else {
+      list.push(config);
+    }
+    this.setStored(STORAGE_KEY_DOC_CONFIGS, list);
+    // Sync with courier types list
+    this.addCourierType(config.name);
+    const actor = this.getCurrentUser();
+    this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'DOC_CONFIG_SAVED', 'DocumentTypeConfig', config.id, `Configuration du type de document "${config.name}" mise à jour`);
+  }
+
+  static deleteDocumentTypeConfig(configId: string): void {
+    const list = this.getDocumentTypeConfigs();
+    const target = list.find(c => c.id === configId);
+    const filtered = list.filter(c => c.id !== configId);
+    this.setStored(STORAGE_KEY_DOC_CONFIGS, filtered);
+    if (target) {
+      this.deleteCourierType(target.name);
+      const actor = this.getCurrentUser();
+      this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'DOC_CONFIG_DELETED', 'DocumentTypeConfig', configId, `Suppression de la configuration du type de document "${target.name}"`);
+    }
   }
 
   // Direct permissions setup

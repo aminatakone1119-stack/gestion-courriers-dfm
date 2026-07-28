@@ -1,4 +1,4 @@
-import { FicheInstruction, OrganizationalUnit, Role, UserProfile } from './types';
+import { DocumentTypeConfig, FicheInstruction, OrganizationalUnit, Role, UserProfile } from './types';
 
 export const ORGANIZATIONAL_UNITS: OrganizationalUnit[] = [
   { id: 'DFM', code: 'DFM', name: 'Direction des Finances et du Matériel (DFM)', type: 'DIRECTION', active: true },
@@ -134,7 +134,77 @@ export const INITIAL_ROLES: Role[] = [
   },
 ];
 
+export const INITIAL_DOCUMENT_TYPES: DocumentTypeConfig[] = [
+  {
+    id: 'dt-stage',
+    name: 'Demande de stage',
+    code: 'STAGE',
+    defaultPriority: 'URGENTE',
+    requiredDocuments: ['Lettre de demande', 'CV', 'Relevé de notes'],
+    defaultWorkflowName: 'Circuit Standard Demande de Stage',
+    defaultInstructions: ['DISPOSITION_A_PRENDRE', 'POUR_ATTRIBUTION'],
+    defaultUnits: ['DIV_FINANCES', 'SECRETARIAT_COURRIER'],
+    active: true,
+  },
+  {
+    id: 'dt-facture',
+    name: 'Facture / Décompte',
+    code: 'FACTURE',
+    defaultPriority: 'NORMALE',
+    requiredDocuments: ['Facture proforma ou définitive', 'Bordereau de livraison', 'Procès-verbal de réception'],
+    defaultWorkflowName: 'Circuit Validation & Liquidation Financière',
+    defaultInstructions: ['POUR_ATTRIBUTION', 'DISPOSITION_A_PRENDRE', 'POUR_EXPLOITATION'],
+    defaultUnits: ['DIV_APPRO', 'CDI'],
+    active: true,
+  },
+  {
+    id: 'dt-note',
+    name: 'Note de service',
+    code: 'NOTE_SERVICE',
+    defaultPriority: 'NORMALE',
+    requiredDocuments: ['Projet de Note'],
+    defaultWorkflowName: 'Circuit Diffusion Interne DFM',
+    defaultInstructions: ['A_DIFFUSER', 'POUR_INFORMATION'],
+    defaultUnits: ['DIV_FINANCES', 'DIV_APPRO', 'DIV_COMPTA_MATIERES'],
+    active: true,
+  },
+  {
+    id: 'dt-general',
+    name: 'Courrier général',
+    code: 'COURRIER_GEN',
+    defaultPriority: 'NORMALE',
+    requiredDocuments: ['Document scanné original'],
+    defaultWorkflowName: 'Circuit Général d\'Examen Directrice',
+    defaultInstructions: ['POUR_EXPLOITATION', 'POUR_ELEMENT_REPONSE'],
+    defaultUnits: ['DIV_FINANCES'],
+    active: true,
+  },
+  {
+    id: 'dt-contrat',
+    name: 'Contrat / Convention',
+    code: 'CONTRAT',
+    defaultPriority: 'URGENTE',
+    requiredDocuments: ['Projet de contrat', 'Avis juridique', 'Cahier des charges'],
+    defaultWorkflowName: 'Circuit Validation Marchés & Conventions',
+    defaultInstructions: ['ETUDE', 'SYNTHESE', 'ME_RAPPELER'],
+    defaultUnits: ['DIV_APPRO', 'DIV_FINANCES'],
+    active: true,
+  },
+];
+
 export const MOCK_USERS: UserProfile[] = [
+  {
+    id: 'user-admin',
+    email: 'm2017koita@gmail.com',
+    fullName: 'M. Mamadou KOÏTA (Super Administrateur DFM)',
+    roleCode: 'SUPER_ADMIN',
+    unitId: 'DFM',
+    phone: '+223 76 00 11 22',
+    active: true,
+    hasActiveSignature: true,
+    signatureUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60" viewBox="0 0 200 60"><path d="M 10 35 Q 30 5, 70 25 T 120 15 T 170 35 T 195 10" fill="none" stroke="%232F3A4C" stroke-width="3"/><text x="15" y="52" font-family="sans-serif" font-weight="bold" font-size="11" fill="%23EC4887">M. Mamadou KOITA - SuperAdmin</text></svg>',
+    directPermissions: [],
+  },
   {
     id: 'user-directrice',
     email: 'directrice@mtfpds.gov.ml',
@@ -145,17 +215,6 @@ export const MOCK_USERS: UserProfile[] = [
     active: true,
     hasActiveSignature: true,
     signatureUrl: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60" viewBox="0 0 200 60"><path d="M 10 40 Q 30 10, 60 30 T 110 20 T 160 40 T 190 10" fill="none" stroke="%232F3A4C" stroke-width="3"/><text x="20" y="55" font-family="serif" font-size="12" fill="%236971B0">Directrice DFM-MTFPDS</text></svg>',
-    directPermissions: [],
-  },
-  {
-    id: 'user-dfm-adjoint',
-    email: 'dfm.adjoint@mtfpds.gov.ml',
-    fullName: 'M. Ibrahim SANOGO (DFM / Adjoint)',
-    roleCode: 'DFM_ADJOINT',
-    unitId: 'DFM_ADJOINT',
-    phone: '+223 20 22 45 12',
-    active: true,
-    hasActiveSignature: true,
     directPermissions: [],
   },
   {
@@ -185,16 +244,6 @@ export const MOCK_USERS: UserProfile[] = [
     roleCode: 'CHEF_UNITE',
     unitId: 'DIV_APPRO',
     phone: '+223 20 22 45 30',
-    active: true,
-    directPermissions: [],
-  },
-  {
-    id: 'user-admin',
-    email: 'M2017koita@gmail.com',
-    fullName: 'M. Mamadou KOÏTA (Administrateur DFM)',
-    roleCode: 'SUPER_ADMIN',
-    unitId: 'DFM',
-    phone: '+223 76 00 11 22',
     active: true,
     directPermissions: [],
   },

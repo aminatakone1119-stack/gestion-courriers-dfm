@@ -19,13 +19,9 @@ import {
 } from 'lucide-react';
 
 export default function CourriersSortantsPage() {
-  const [currentUser] = useState<UserProfile | null>(() => DfmStore.getCurrentUser());
-  const [outgoingCouriers, setOutgoingCouriers] = useState<Courier[]>(() => {
-    return DfmStore.getCouriers().filter(c => c.direction === 'SORTANT');
-  });
-  const [incomingCouriers] = useState<Courier[]>(() => {
-    return DfmStore.getCouriers().filter(c => c.direction === 'ENTRANT');
-  });
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [outgoingCouriers, setOutgoingCouriers] = useState<Courier[]>([]);
+  const [incomingCouriers, setIncomingCouriers] = useState<Courier[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingCourier, setEditingCourier] = useState<Courier | null>(null);
 
@@ -35,7 +31,17 @@ export default function CourriersSortantsPage() {
   const [linkedCourierId, setLinkedCourierId] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
-  if (!currentUser) return null;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCurrentUser(DfmStore.getCurrentUser());
+      const all = DfmStore.getCouriers();
+      setOutgoingCouriers(all.filter(c => c.direction === 'SORTANT'));
+      setIncomingCouriers(all.filter(c => c.direction === 'ENTRANT'));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const activeUser = currentUser || DfmStore.getInitialUser();
 
   const handleOpenModal = (courierToEdit?: Courier) => {
     setFormError(null);
@@ -81,9 +87,9 @@ export default function CourriersSortantsPage() {
       };
       DfmStore.saveCourier(updated);
       DfmStore.addAuditEntry(
-        currentUser.id,
-        currentUser.fullName,
-        currentUser.roleCode,
+        activeUser.id,
+        activeUser.fullName,
+        activeUser.roleCode,
         'OUTGOING_COURIER_UPDATED',
         'Courier',
         updated.id,
@@ -106,8 +112,8 @@ export default function CourriersSortantsPage() {
         priority: 'NORMALE',
         confidentiality: 'PUBLIC',
         status: 'TERMINE',
-        registeredBy: currentUser.id,
-        originUnitId: currentUser.unitId,
+        registeredBy: activeUser.id,
+        originUnitId: activeUser.unitId,
         currentStep: 'Expédié aux destinataires',
         linkedCourierId: linkedCourierId || undefined,
         documents: [
@@ -132,9 +138,9 @@ export default function CourriersSortantsPage() {
 
       DfmStore.saveCourier(newOutgoing);
       DfmStore.addAuditEntry(
-        currentUser.id,
-        currentUser.fullName,
-        currentUser.roleCode,
+        activeUser.id,
+        activeUser.fullName,
+        activeUser.roleCode,
         'OUTGOING_COURIER_REGISTERED',
         'Courier',
         newOutgoing.id,

@@ -15,10 +15,19 @@ import {
 } from 'lucide-react';
 
 export default function ProfilPage() {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => DfmStore.getCurrentUser());
-  const [hasActiveSig, setHasActiveSig] = useState<boolean>(() => Boolean(DfmStore.getCurrentUser().hasActiveSignature));
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [hasActiveSig, setHasActiveSig] = useState<boolean>(false);
 
-  if (!currentUser) return null;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const user = DfmStore.getCurrentUser();
+      setCurrentUser(user);
+      setHasActiveSig(Boolean(user.hasActiveSignature));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const activeUser = currentUser || DfmStore.getInitialUser();
 
   const handleToggleSignature = () => {
     const newState = !hasActiveSig;
@@ -26,18 +35,18 @@ export default function ProfilPage() {
     
     // Create updated user object cleanly without mutating state directly
     const updatedUser: UserProfile = {
-      ...currentUser,
+      ...activeUser,
       hasActiveSignature: newState
     };
     setCurrentUser(updatedUser);
 
     DfmStore.addAuditEntry(
-      currentUser.id,
-      currentUser.fullName,
-      currentUser.roleCode,
+      activeUser.id,
+      activeUser.fullName,
+      activeUser.roleCode,
       newState ? 'SIGNATURE_ACTIVATED' : 'SIGNATURE_DEACTIVATED',
       'UserProfile',
-      currentUser.id,
+      activeUser.id,
       `Changement d'état de la signature personnelle : ${newState ? 'Actif' : 'Inactif'}`
     );
   };
@@ -56,7 +65,7 @@ export default function ProfilPage() {
           </h1>
         </div>
         <span className="text-xs font-mono font-bold bg-indigo-50 text-indigo-700 px-3 py-1 rounded-xl">
-          {currentUser.roleCode}
+          {activeUser.roleCode}
         </span>
       </div>
 
@@ -70,22 +79,22 @@ export default function ProfilPage() {
           <div className="space-y-3">
             <div>
               <span className="text-slate-400 font-medium block">Nom complet:</span>
-              <p className="font-bold text-slate-800 text-sm">{currentUser.fullName}</p>
+              <p className="font-bold text-slate-800 text-sm">{activeUser.fullName}</p>
             </div>
 
             <div className="flex items-center space-x-2">
               <Mail className="w-4 h-4 text-slate-400" />
-              <span className="font-medium text-slate-700">{currentUser.email}</span>
+              <span className="font-medium text-slate-700">{activeUser.email}</span>
             </div>
 
             <div className="flex items-center space-x-2">
               <Phone className="w-4 h-4 text-slate-400" />
-              <span className="font-medium text-slate-700">{currentUser.phone || '+223 20 22 45 00'}</span>
+              <span className="font-medium text-slate-700">{activeUser.phone || '+223 20 22 45 00'}</span>
             </div>
 
             <div className="flex items-center space-x-2">
               <Building2 className="w-4 h-4 text-slate-400" />
-              <span className="font-medium text-slate-700">Rattaché à : <strong className="text-slate-900">{currentUser.unitId}</strong></span>
+              <span className="font-medium text-slate-700">Rattaché à : <strong className="text-slate-900">{activeUser.unitId}</strong></span>
             </div>
           </div>
         </div>
@@ -109,10 +118,10 @@ export default function ProfilPage() {
           {/* Signature SVG Seal Box */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex flex-col items-center justify-center space-y-2">
             <div className="w-48 h-16 bg-white border border-slate-300 rounded-lg shadow-2xs flex items-center justify-center p-2">
-              {currentUser.signatureUrl ? (
-                <div dangerouslySetInnerHTML={{ __html: currentUser.signatureUrl }} />
+              {activeUser.signatureUrl ? (
+                <div dangerouslySetInnerHTML={{ __html: activeUser.signatureUrl }} />
               ) : (
-                <span className="font-serif italic font-bold text-slate-700">{currentUser.fullName}</span>
+                <span className="font-serif italic font-bold text-slate-700">{activeUser.fullName}</span>
               )}
             </div>
             <span className="text-[10px] text-slate-400">Empreinte SHA256 & Horodatage DFM-MTFPDS</span>

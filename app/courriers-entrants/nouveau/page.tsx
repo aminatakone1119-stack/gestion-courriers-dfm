@@ -4,8 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { DfmStore } from '@/lib/mock-store';
-import { COURIER_TYPES } from '@/lib/constants';
-import { Courier, PriorityLevel, UserProfile } from '@/lib/types';
+import { PriorityLevel, UserProfile } from '@/lib/types';
+import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import {
   FilePlus,
   ArrowLeft,
@@ -27,43 +27,44 @@ export default function NouveauCourrierPage() {
   const [receptionDate, setReceptionDate] = useState(new Date().toISOString().split('T')[0]);
   const [documentDate, setDocumentDate] = useState(new Date().toISOString().split('T')[0]);
   const [subject, setSubject] = useState('');
-  const [courierType, setCourierType] = useState(COURIER_TYPES[0]);
+  const [courierTypeOptions, setCourierTypeOptions] = useState<string[]>([]);
+  const [courierType, setCourierType] = useState('Demande de stage');
   const [priority, setPriority] = useState<PriorityLevel>('NORMALE');
   const [confidentiality, setConfidentiality] = useState<'PUBLIC' | 'RESTREINT' | 'CONFIDENTIEL'>('PUBLIC');
   const [fileName, setFileName] = useState<string>('Courrier_Original_Scanne.pdf');
   const [isUploading, setIsUploading] = useState(false);
 
-  // Duplicate warning
-  const [duplicateMatch, setDuplicateMatch] = useState<Courier | undefined>(undefined);
+  // Duplicate warning check
+  const duplicateMatch = sender.length > 3
+    ? DfmStore.checkForDuplicate(sender, externalReference, subject)
+    : undefined;
   const [hasConfirmedDuplicate, setHasConfirmedDuplicate] = useState(false);
 
   useEffect(() => {
-    const user = DfmStore.getCurrentUser();
-    setCurrentUser(user);
-    setInternalNumPreview(DfmStore.generateInternalNumber());
+    const timer = setTimeout(() => {
+      const user = DfmStore.getCurrentUser();
+      setCurrentUser(user);
+      setInternalNumPreview(DfmStore.generateInternalNumber());
+      const availableTypes = DfmStore.getCourierTypes();
+      setCourierTypeOptions(availableTypes);
+      if (availableTypes.length > 0) {
+        setCourierType(availableTypes[0]);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
-  // Check duplicate on sender or external ref change
-  useEffect(() => {
-    if (sender.length > 3) {
-      const match = DfmStore.checkForDuplicate(sender, externalReference, subject);
-      setDuplicateMatch(match);
-    } else {
-      setDuplicateMatch(undefined);
-    }
-  }, [sender, externalReference, subject]);
+  const activeUser = currentUser || DfmStore.getInitialUser();
 
-  if (!currentUser) return null;
+  const canCreate = DfmStore.hasPermission(activeUser, 'courrier.entrant.creer');
 
-  const canCreate = DfmStore.hasPermission(currentUser, 'courrier.entrant.creer');
-
-  if (!canCreate) {
+  if (currentUser && !canCreate) {
     return (
       <div className="bg-red-50 border border-red-200 rounded-2xl p-8 text-center space-y-3">
         <ShieldAlert className="w-12 h-12 text-red-500 mx-auto" />
         <h2 className="text-lg font-bold text-red-800">Accès Refusé</h2>
         <p className="text-xs text-red-600">
-          Vous n'avez pas la permission <code className="font-mono bg-red-100 px-1.5 py-0.5 rounded">courrier.entrant.creer</code> requise pour enregistrer un courrier.
+          Vous n&apos;avez pas la permission <code className="font-mono bg-red-100 px-1.5 py-0.5 rounded">courrier.entrant.creer</code> requise pour enregistrer un courrier.
         </p>
         <Link href="/" className="inline-block mt-4 px-4 py-2 bg-red-600 text-white text-xs font-semibold rounded-xl">
           Retour au tableau de bord
@@ -148,7 +149,7 @@ export default function NouveauCourrierPage() {
                 onChange={(e) => setHasConfirmedDuplicate(e.target.checked)}
                 className="rounded border-amber-400 text-pink-600 focus:ring-pink-500"
               />
-              <span>Je confirme qu'il s'agit d'un courrier distinct et souhaite poursuivre l'enregistrement.</span>
+              <span>Je confirme qu&apos;il s&apos;agit d&apos;un courrier distinct et souhaite poursuivre l&apos;enregistrement.</span>
             </label>
           </div>
         </div>
@@ -160,7 +161,7 @@ export default function NouveauCourrierPage() {
           {/* Dual Reference Section */}
           <div className="space-y-1">
             <label className="font-bold text-slate-800">1. Numéro de Référence Expéditeur (Externe)</label>
-            <p className="text-[11px] text-slate-400">Référence portée sur le courrier d'origine par l'expéditeur.</p>
+            <p className="text-[11px] text-slate-400">Référence portée sur le courrier d&apos;origine par l&apos;expéditeur.</p>
             <input
               type="text"
               value={externalReference}
@@ -185,7 +186,7 @@ export default function NouveauCourrierPage() {
 
           {/* Dates */}
           <div className="space-y-1">
-            <label className="font-bold text-slate-800">Date du courrier (d'origine)</label>
+            <label className="font-bold text-slate-800">Date du courrier (d&apos;origine)</label>
             <input
               type="date"
               required
@@ -207,19 +208,14 @@ export default function NouveauCourrierPage() {
           </div>
 
           {/* Type and Priority */}
-          <div className="space-y-1">
-            <label className="font-bold text-slate-800">Type de Courrier</label>
-            <select
+          <div>
+            <SearchableSelect
+              label="Type de Courrier Configurable"
               value={courierType}
-              onChange={(e) => setCourierType(e.target.value)}
-              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-[#6971B0]"
-            >
-              {COURIER_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setCourierType(val)}
+              options={courierTypeOptions.map(t => ({ value: t, label: t }))}
+              placeholder="Rechercher un type de courrier..."
+            />
           </div>
 
           <div className="space-y-1">
@@ -257,7 +253,7 @@ export default function NouveauCourrierPage() {
             <p className="text-slate-700 font-semibold text-xs">
               Glissez-déposez le fichier numérisé ou cliquez pour sélectionner
             </p>
-            <p className="text-[10px] text-slate-400 mt-0.5">PDF, PNG, JPG jusqu'à 15 Mo</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">PDF, PNG, JPG jusqu&apos;à 15 Mo</p>
 
             {fileName && (
               <div className="inline-flex items-center space-x-2 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-xs text-xs mt-3 text-slate-800 font-medium">
@@ -283,7 +279,7 @@ export default function NouveauCourrierPage() {
             className="px-6 py-2.5 rounded-xl bg-[#6971B0] hover:bg-indigo-700 text-white font-semibold text-xs shadow-md transition-all flex items-center space-x-2"
           >
             <CheckCircle className="w-4 h-4" />
-            <span>Confirmer l'Enregistrement N° {internalNumPreview}</span>
+            <span>Confirmer l&apos;Enregistrement N° {internalNumPreview}</span>
           </button>
         </div>
       </form>

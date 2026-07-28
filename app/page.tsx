@@ -21,11 +21,20 @@ import {
 } from 'lucide-react';
 
 export default function DashboardPage() {
-  const [currentUser] = useState<UserProfile | null>(() => DfmStore.getCurrentUser());
-  const [couriers] = useState<Courier[]>(() => DfmStore.getCouriers());
-  const [auditCount] = useState<number>(() => DfmStore.getAuditLogs().length);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [couriers, setCouriers] = useState<Courier[]>([]);
+  const [auditCount, setAuditCount] = useState<number>(0);
 
-  if (!currentUser) return null;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCurrentUser(DfmStore.getCurrentUser());
+      setCouriers(DfmStore.getCouriers());
+      setAuditCount(DfmStore.getAuditLogs().length);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const activeUser = currentUser || DfmStore.getInitialUser();
 
   const totalEntrants = couriers.filter(c => c.direction === 'ENTRANT').length;
   const pendingReview = couriers.filter(c => c.status === 'A_EXAMINER').length;
@@ -36,39 +45,39 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       {/* Welcome Banner */}
-      <div className="bg-slate-900 rounded-xl p-6 text-white shadow-sm border border-slate-800 relative overflow-hidden">
+      <div className="bg-gradient-to-r from-[#2F3A4C] via-[#1E293B] to-[#6971B0] rounded-2xl p-6 text-white shadow-md border border-slate-700/50 relative overflow-hidden">
         <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center space-x-2 bg-slate-800/90 border border-slate-700/80 px-3 py-1 rounded-full text-xs font-medium text-indigo-400 mb-2">
-              <ShieldCheck className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Session active : {currentUser.roleCode}</span>
+            <div className="inline-flex items-center space-x-2 bg-white/10 backdrop-blur-md border border-white/20 px-3 py-1 rounded-full text-xs font-semibold text-pink-200 mb-2">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#EC4887]" />
+              <span>Session active : {activeUser.roleCode}</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-              Bienvenue, {currentUser.fullName}
+              Bienvenue, {activeUser.fullName}
             </h1>
-            <p className="text-slate-400 text-xs sm:text-sm mt-1 max-w-2xl">
+            <p className="text-slate-200 text-xs sm:text-sm mt-1 max-w-2xl font-normal">
               Système officiel de gestion et de suivi des courriers de la Direction des Finances et du Matériel (MTFPDS).
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {DfmStore.hasPermission(currentUser, 'courrier.entrant.creer') && (
+            {DfmStore.hasPermission(activeUser, 'courrier.entrant.creer') && (
               <Link
                 href="/courriers-entrants/nouveau"
-                className="inline-flex items-center space-x-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-md shadow-sm transition-all"
+                className="inline-flex items-center space-x-2 px-4 py-2.5 bg-[#EC4887] hover:bg-pink-600 text-white font-semibold text-xs rounded-xl shadow-md transition-all shrink-0"
               >
                 <FilePlus className="w-4 h-4" />
                 <span>Nouveau Courrier</span>
               </Link>
             )}
 
-            {DfmStore.hasPermission(currentUser, 'courrier.examiner') && pendingReview > 0 && (
+            {DfmStore.hasPermission(activeUser, 'courrier.examiner') && pendingReview > 0 && (
               <Link
                 href="/a-examiner"
-                className="inline-flex items-center space-x-2 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs rounded-md shadow-sm transition-all"
+                className="inline-flex items-center space-x-2 px-4 py-2.5 bg-[#6971B0] hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-md transition-all shrink-0"
               >
                 <FileCheck className="w-4 h-4" />
-                <span>Examiner ({pendingReview})</span>
+                <span>Boîte d&apos;Examen ({pendingReview})</span>
               </Link>
             )}
           </div>
@@ -181,7 +190,7 @@ export default function DashboardPage() {
                     <PriorityBadge priority={c.priority} />
                   </td>
                   <td className="p-3.5 text-right pr-5">
-                    {c.status === 'A_EXAMINER' && DfmStore.hasPermission(currentUser, 'courrier.examiner') ? (
+                    {c.status === 'A_EXAMINER' && DfmStore.hasPermission(activeUser, 'courrier.examiner') ? (
                       <Link
                         href={`/a-examiner/${c.id}`}
                         className="inline-flex items-center px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[11px] font-semibold transition-colors shadow-2xs"

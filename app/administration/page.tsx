@@ -25,12 +25,27 @@ import {
 } from 'lucide-react';
 
 export default function AdministrationPage() {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => DfmStore.getCurrentUser());
-  const [users, setUsers] = useState<UserProfile[]>(() => DfmStore.getUsers());
-  const [units, setUnits] = useState<OrganizationalUnit[]>(() => DfmStore.getUnits());
-  const [selectedUserId, setSelectedUserId] = useState<string>(() => DfmStore.getUsers()[0]?.id || 'user-directrice');
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [units, setUnits] = useState<OrganizationalUnit[]>([]);
+  const [selectedUserId, setSelectedUserId] = useState<string>('user-directrice');
   const [directPermissions, setDirectPermissions] = useState<UserPermission[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const active = DfmStore.getCurrentUser();
+      setCurrentUser(active);
+      const allUsers = DfmStore.getUsers();
+      setUsers(allUsers);
+      setUnits(DfmStore.getUnits());
+      if (allUsers.length > 0) setSelectedUserId(allUsers[0].id);
+      setAuditLogs(DfmStore.getAuditLogs());
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const activeUser = currentUser || DfmStore.getInitialUser();
 
   // User Form Modal state
   const [showUserModal, setShowUserModal] = useState(false);
@@ -48,23 +63,22 @@ export default function AdministrationPage() {
   const [scope, setScope] = useState<ScopeType>('ORGANIZATION');
   const [reason, setReason] = useState('Délégation exceptionnelle temporaire');
 
-  useEffect(() => {
-    const active = DfmStore.getCurrentUser();
-    if (active?.id !== currentUser?.id) {
-      setCurrentUser(active);
-    }
-    setAuditLogs(DfmStore.getAuditLogs());
-    setUsers(DfmStore.getUsers());
-    setUnits(DfmStore.getUnits());
-    refreshPermissions(selectedUserId);
-  }, [currentUser?.id, selectedUserId]);
-
   const refreshPermissions = (uId: string) => {
     setSelectedUserId(uId);
     setDirectPermissions(DfmStore.getDirectPermissions(uId));
   };
 
-  if (!currentUser) return null;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const active = DfmStore.getCurrentUser();
+      setCurrentUser(active);
+      setAuditLogs(DfmStore.getAuditLogs());
+      setUsers(DfmStore.getUsers());
+      setUnits(DfmStore.getUnits());
+      setDirectPermissions(DfmStore.getDirectPermissions(selectedUserId));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [selectedUserId]);
 
   // Open User Modal
   const handleOpenUserModal = (userToEdit?: UserProfile) => {
@@ -146,7 +160,7 @@ export default function AdministrationPage() {
       effect,
       scope,
       reason,
-      grantedBy: currentUser.fullName,
+      grantedBy: activeUser.fullName,
     });
 
     refreshPermissions(selectedUserId);
@@ -168,13 +182,13 @@ export default function AdministrationPage() {
         <div>
           <div className="flex items-center space-x-2 text-[#EC4887] text-xs font-semibold">
             <ShieldAlert className="w-4 h-4 text-[#6971B0]" />
-            <span>Sécurité & Contrôle d'Accès Matrice RBAC</span>
+            <span>Sécurité & Contrôle d&apos;Accès Matrice RBAC</span>
           </div>
           <h1 className="text-xl font-bold text-[#2F3A4C] tracking-tight mt-1">
             Gestion des Agents & Permissions Directes
           </h1>
           <p className="text-slate-500 text-xs mt-0.5">
-            Création de comptes, affectation d'unités, dérogations ALLOW/DENY et journal d'audit immuable.
+            Création de comptes, affectation d&apos;unités, dérogations ALLOW/DENY et journal d&apos;audit immuable.
           </p>
         </div>
 
@@ -395,7 +409,7 @@ export default function AdministrationPage() {
 
             <form onSubmit={handleSaveUser} className="space-y-4 text-xs">
               <div>
-                <label className="block font-semibold text-[#2F3A4C] mb-1">Nom Complet de l'Agent</label>
+                <label className="block font-semibold text-[#2F3A4C] mb-1">Nom Complet de l&apos;Agent</label>
                 <input
                   type="text"
                   required
@@ -446,7 +460,7 @@ export default function AdministrationPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Unité d'Affectation</label>
+                  <label className="block font-semibold text-[#2F3A4C] mb-1">Unité d&apos;Affectation</label>
                   <select
                     value={unitId}
                     onChange={(e) => setUnitId(e.target.value)}
@@ -485,7 +499,7 @@ export default function AdministrationPage() {
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center space-x-2">
             <History className="w-5 h-5 text-[#EC4887]" />
-            <h2 className="text-sm font-bold text-[#2F3A4C]">Journal d'Audit Immuable de l'Application</h2>
+            <h2 className="text-sm font-bold text-[#2F3A4C]">Journal d&apos;Audit Immuable de l&apos;Application</h2>
           </div>
           <span className="text-xs text-slate-500 font-mono">{auditLogs.length} événements enregistrés</span>
         </div>
@@ -498,7 +512,7 @@ export default function AdministrationPage() {
                 <th className="p-3">Acteur</th>
                 <th className="p-3">Action</th>
                 <th className="p-3">Cible</th>
-                <th className="p-3">Détails de l'opération</th>
+                <th className="p-3">Détails de l&apos;opération</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium">

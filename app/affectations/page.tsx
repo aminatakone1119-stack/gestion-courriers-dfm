@@ -32,8 +32,11 @@ export default function AffectationsPage() {
   const [showErrorModal, setShowErrorModal] = useState(false);
 
   useEffect(() => {
-    setCurrentUser(DfmStore.getCurrentUser());
-    setCouriers(DfmStore.getCouriers());
+    const timer = setTimeout(() => {
+      setCurrentUser(DfmStore.getCurrentUser());
+      setCouriers(DfmStore.getCouriers());
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   if (!currentUser) return null;
@@ -112,7 +115,7 @@ export default function AffectationsPage() {
             Traitement & Suivi des Affectations ({myAssignments.length})
           </h1>
           <p className="text-slate-500 text-xs mt-0.5">
-            Espace d'accusé de réception, exécution des consignes et transmission des preuves.
+            Espace d&apos;accusé de réception, exécution des consignes et transmission des preuves.
           </p>
         </div>
       </div>
@@ -158,7 +161,7 @@ export default function AffectationsPage() {
         {activeTab === 'A_ACCUSER' && (
           pendingAck.length === 0 ? (
             <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
-              Aucune affectation en attente d'accusé de réception pour votre unité.
+              Aucune affectation en attente d&apos;accusé de réception pour votre unité.
             </div>
           ) : (
             pendingAck.map(({ courier, assignment }) => (
@@ -217,7 +220,7 @@ export default function AffectationsPage() {
         {activeTab === 'EN_COURS' && (
           inProgress.length === 0 ? (
             <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
-              Aucun courrier actuellement en cours d'exécution dans votre unité.
+              Aucun courrier actuellement en cours d&apos;exécution dans votre unité.
             </div>
           ) : (
             inProgress.map(({ courier, assignment }) => (
@@ -311,7 +314,7 @@ export default function AffectationsPage() {
                   </span>
                 </div>
                 <p className="text-slate-800 font-medium">{courier.subject}</p>
-                <p className="text-slate-600 italic bg-slate-50 p-2 rounded">"{assignment.notes}"</p>
+                <p className="text-slate-600 italic bg-slate-50 p-2 rounded">&quot;{assignment.notes}&quot;</p>
               </div>
             ))
           )
@@ -324,10 +327,10 @@ export default function AffectationsPage() {
           <form onSubmit={handleReportError} className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4 shadow-xl text-xs">
             <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
               <AlertTriangle className="w-5 h-5 text-red-500" />
-              <span>Signaler une Erreur d'Affectation</span>
+              <span>Signaler une Erreur d&apos;Affectation</span>
             </h3>
             <p className="text-slate-600">
-              Précisez la raison pour laquelle votre unité n'est pas compétente pour ce courrier afin de le retourner au Secrétariat.
+              Précisez la raison pour laquelle votre unité n&apos;est pas compétente pour ce courrier afin de le retourner au Secrétariat.
             </p>
             <textarea
               required

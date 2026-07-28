@@ -29,6 +29,7 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
 
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [courier, setCourier] = useState<Courier | null>(null);
+  const [unitsList, setUnitsList] = useState<Array<{ id: string; name: string; code: string }>>([]);
 
   // Decision Form state
   const [decisionType, setDecisionType] = useState<Decision['decisionType']>('IMPUTE');
@@ -45,13 +46,17 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
   const [applySignature, setApplySignature] = useState(false);
 
   useEffect(() => {
-    const user = DfmStore.getCurrentUser();
-    setCurrentUser(user);
-    const item = DfmStore.getCourierById(courierId);
-    if (item) {
-      setCourier(item);
-      setPriority(item.priority);
-    }
+    const timer = setTimeout(() => {
+      const user = DfmStore.getCurrentUser();
+      setCurrentUser(user);
+      const item = DfmStore.getCourierById(courierId);
+      if (item) {
+        setCourier(item);
+        setPriority(item.priority);
+      }
+      setUnitsList(DfmStore.getUnits());
+    }, 0);
+    return () => clearTimeout(timer);
   }, [courierId]);
 
   if (!currentUser || !courier) {
@@ -127,7 +132,7 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
           <div>
             <div className="flex items-center space-x-2">
               <span className="text-[10px] font-mono font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded">
-                Écran d'Examen DFM
+                Écran d&apos;Examen DFM
               </span>
               <StatusBadge status={courier.status} size="sm" />
             </div>
@@ -190,7 +195,7 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
                 </div>
 
                 <div className="bg-white/80 p-4 rounded-xl border border-slate-200 text-slate-700 italic shadow-2xs mt-4">
-                  "Par la présente, nous avons l'honneur de vous transmettre pour examen et dispositions à prendre la demande enregistrée sous la référence ci-dessus..."
+                  &quot;Par la présente, nous avons l&apos;honneur de vous transmettre pour examen et dispositions à prendre la demande enregistrée sous la référence ci-dessus...&quot;
                 </div>
               </div>
 
@@ -304,10 +309,10 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
           {decisionType === 'IMPUTE' && (
             <div className="space-y-2 border-t border-slate-100 pt-4">
               <label className="text-xs font-bold text-slate-800 block">
-                3. Structure(s) Destinataire(s) d'Imputation
+                3. Structure(s) Destinataire(s) d&apos;Imputation
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto p-1 bg-slate-50 rounded-xl border border-slate-200">
-                {ORGANIZATIONAL_UNITS.filter(u => u.id !== 'DFM').map((unit) => {
+                {unitsList.filter(u => u.id !== 'DFM').map((unit) => {
                   const isSelected = selectedUnitIds.includes(unit.id);
                   return (
                     <label

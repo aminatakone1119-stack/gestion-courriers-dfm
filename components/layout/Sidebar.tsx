@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { DfmStore } from '@/lib/mock-store';
-import { UserProfile } from '@/lib/types';
+import { Courier, UserProfile } from '@/lib/types';
 import {
   LayoutDashboard,
   Inbox,
@@ -35,8 +35,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const pathname = usePathname();
-  const currentUser = DfmStore.getCurrentUser();
-  const allCouriers = DfmStore.getCouriers();
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [allCouriers, setAllCouriers] = useState<Courier[]>([]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCurrentUser(DfmStore.getCurrentUser());
+      setAllCouriers(DfmStore.getCouriers());
+    }, 0);
+
+    const handleStorageChange = () => {
+      setCurrentUser(DfmStore.getCurrentUser());
+      setAllCouriers(DfmStore.getCouriers());
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('storage', handleStorageChange);
+    };
+  }, [pathname]);
+
+  const activeUser = currentUser || DfmStore.getInitialUser();
   const pendingReviewCount = allCouriers.filter(c => c.status === 'A_EXAMINER').length;
   const pendingUnitCount = allCouriers.filter(c => c.status === 'IMPUTE' || c.status === 'EN_TRAITEMENT').length;
 
@@ -51,7 +71,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'Enregistrer un courrier',
       href: '/courriers-entrants/nouveau',
       icon: FilePlus,
-      show: DfmStore.hasPermission(currentUser || DfmStore.getCurrentUser(), 'courrier.entrant.creer'),
+      show: DfmStore.hasPermission(activeUser, 'courrier.entrant.creer'),
     },
     {
       title: 'Courriers Entrants',
@@ -65,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       icon: FileCheck,
       badge: pendingReviewCount > 0 ? pendingReviewCount : undefined,
       badgeColor: 'bg-pink-500 text-white',
-      show: DfmStore.hasPermission(currentUser || DfmStore.getCurrentUser(), 'courrier.examiner'),
+      show: DfmStore.hasPermission(activeUser, 'courrier.examiner'),
     },
     {
       title: 'Mes Affectations (Unités)',
@@ -85,13 +105,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'Administration accès & RBAC',
       href: '/administration',
       icon: ShieldAlert,
-      show: currentUser?.roleCode === 'SUPER_ADMIN' || DfmStore.hasPermission(currentUser || DfmStore.getCurrentUser(), 'utilisateur.lire'),
+      show: activeUser.roleCode === 'SUPER_ADMIN' || DfmStore.hasPermission(activeUser, 'utilisateur.lire'),
     },
     {
       title: 'Configuration Workflows',
       href: '/configuration',
       icon: Sliders,
-      show: currentUser?.roleCode === 'SUPER_ADMIN' || currentUser?.roleCode === 'DIRECTRICE',
+      show: activeUser.roleCode === 'SUPER_ADMIN' || activeUser.roleCode === 'DIRECTRICE',
     },
     {
       title: 'Profil & Signature',
@@ -102,25 +122,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#2F3A4C] text-slate-100 border-r border-[#3a475d] shadow-xl transition-all duration-300">
+    <div className="flex flex-col h-full bg-[#1E293B] text-slate-100 border-r border-slate-700/80 shadow-2xl transition-all duration-300">
       {/* Brand Header */}
-      <div className="h-16 flex items-center justify-between px-5 bg-[#252f3e] border-b border-[#3a475d] shrink-0">
+      <div className={`h-16 flex items-center justify-between px-4 bg-[#0F172A] border-b border-slate-700/80 shrink-0 ${collapsed ? 'justify-center' : ''}`}>
         <div className="flex items-center space-x-3 overflow-hidden">
-          <div className="w-8 h-8 rounded bg-gradient-to-tr from-[#6971B0] to-[#EC4887] flex items-center justify-center font-bold text-white shadow-sm shrink-0">
-            <div className="w-3.5 h-3.5 border-2 border-white rounded-xs" />
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#EC4887] to-[#6971B0] flex items-center justify-center font-bold text-white shadow-md shrink-0">
+            <span className="text-xs font-mono font-extrabold tracking-tight">DFM</span>
           </div>
           {!collapsed && (
             <div className="flex flex-col min-w-0">
-              <span className="font-bold text-sm tracking-tight text-white truncate">DFM Courrier</span>
-              <span className="text-[10px] text-pink-300 font-medium truncate">MTFPDS • République du Mali</span>
+              <span className="font-extrabold text-sm tracking-tight text-white truncate">DFM Courrier</span>
+              <span className="text-[10px] text-pink-300/90 font-medium truncate">MTFPDS • République du Mali</span>
             </div>
           )}
         </div>
 
         <button
           onClick={onToggleCollapse}
-          className="hidden md:flex p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-slate-700/60 transition-colors"
-          title={collapsed ? "Déployer la barre" : "Réduire la barre"}
+          className="hidden md:flex p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+          title={collapsed ? "Déployer le menu" : "Réduire le menu"}
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
@@ -128,26 +148,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* User Context Summary */}
       {currentUser && !collapsed && (
-        <div className="px-3.5 py-3 mx-4 my-3 bg-[#222a36] border border-[#3a475d] rounded-xl flex items-center space-x-3 shrink-0">
-          <div className="w-8 h-8 rounded-full bg-[#6971B0] text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
+        <div className="px-3.5 py-2.5 mx-3 my-3 bg-[#0F172A]/70 border border-slate-700/70 rounded-xl flex items-center space-x-3 shrink-0">
+          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#6971B0] to-[#EC4887] text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
             {currentUser.fullName.charAt(0)}
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-xs font-semibold text-slate-200 truncate">{currentUser.fullName}</span>
-            <span className="text-[10px] text-pink-300 font-mono font-bold truncate">{currentUser.roleCode}</span>
+            <span className="text-xs font-bold text-slate-100 truncate">{currentUser.fullName}</span>
+            <span className="text-[10px] text-pink-400 font-mono font-extrabold truncate">{currentUser.roleCode}</span>
           </div>
         </div>
       )}
 
       {/* Section Header */}
       {!collapsed && (
-        <div className="px-5 pt-2 pb-1 text-[10px] font-bold text-pink-200/60 uppercase tracking-widest shrink-0">
-          Menu Principal
+        <div className="px-4 pt-2 pb-1 text-[10px] font-extrabold text-slate-400 uppercase tracking-widest shrink-0">
+          Navigation
         </div>
       )}
 
       {/* Nav List */}
-      <nav className="flex-1 px-3 py-1 space-y-1 overflow-y-auto">
+      <nav className="flex-1 px-2.5 py-1 space-y-1.5 overflow-y-auto">
         {navItems.filter(item => item.show).map((item) => {
           const isActive = pathname === item.href;
           const Icon = item.icon;
@@ -157,26 +177,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={item.href}
               href={item.href}
               onClick={onCloseMobile}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-all group relative ${
+              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all group relative ${
                 isActive
-                  ? 'bg-[#6971B0] text-white font-bold shadow-md border-l-4 border-[#EC4887]'
-                  : 'text-slate-300 hover:text-white hover:bg-[#3a475d]/80'
-              }`}
+                  ? 'bg-gradient-to-r from-[#6971B0] to-[#5AA5E4] text-white font-bold shadow-lg shadow-indigo-900/30 border-l-4 border-[#EC4887]'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800/80 hover:border-l-2 hover:border-[#EC4887]/60'
+              } ${collapsed ? 'justify-center px-0' : ''}`}
             >
-              <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-300 group-hover:text-white'}`} />
+              <Icon className={`w-4 h-4 shrink-0 transition-colors ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-[#EC4887]'}`} />
               
               {!collapsed && (
                 <span className="truncate flex-1">{item.title}</span>
               )}
 
-              {item.badge !== undefined && (
+              {item.badge !== undefined && !collapsed && (
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.badgeColor}`}>
                   {item.badge}
                 </span>
               )}
 
               {collapsed && (
-                <div className="absolute left-full ml-2 px-2.5 py-1 bg-[#2F3A4C] text-white text-xs rounded-md shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap border border-slate-700">
+                <div className="absolute left-full ml-3 px-3 py-1.5 bg-[#0F172A] text-white text-xs rounded-lg shadow-2xl opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap border border-slate-700 font-medium">
                   {item.title}
                 </div>
               )}
@@ -186,16 +206,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* Footer Progress & Info */}
-      <div className="p-4 border-t border-[#3a475d] bg-[#222a36] text-[11px] text-slate-300 shrink-0">
+      <div className="p-3 border-t border-slate-700/80 bg-[#0F172A] text-[11px] text-slate-300 shrink-0">
         {!collapsed ? (
-          <div className="bg-[#2F3A4C] rounded-xl p-3 border border-[#3a475d]">
-            <p className="text-[10px] uppercase font-bold text-pink-300 tracking-wider mb-1">DFM - MTFPDS</p>
-            <div className="w-full bg-[#1e2531] h-1.5 rounded-full overflow-hidden">
-              <div className="bg-[#EC4887] h-1.5 rounded-full w-full" />
+          <div className="bg-[#1E293B] rounded-xl p-3 border border-slate-700/80">
+            <p className="text-[10px] uppercase font-bold text-pink-400 tracking-wider mb-1">DFM - MTFPDS</p>
+            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+              <div className="bg-gradient-to-r from-[#EC4887] to-[#5AA5E4] h-1.5 rounded-full w-full" />
             </div>
-            <p className="text-[10px] text-slate-300 mt-2 flex items-center justify-between font-medium">
+            <p className="text-[10px] text-slate-400 mt-2 flex items-center justify-between font-medium">
               <span>Sécurité RLS & Audit</span>
-              <span className="text-[#5AA5E4] font-mono font-bold">v1.0.4</span>
+              <span className="text-[#5AA5E4] font-mono font-bold">v1.1.0</span>
             </p>
           </div>
         ) : (

@@ -22,13 +22,21 @@ import {
 } from 'lucide-react';
 
 export default function CourriersEntrantsPage() {
-  const [currentUser] = useState<UserProfile | null>(() => DfmStore.getCurrentUser());
-  const [couriers, setCouriers] = useState<Courier[]>(() => DfmStore.getCouriers().filter(c => c.direction === 'ENTRANT'));
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [couriers, setCouriers] = useState<Courier[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedCourier, setSelectedCourier] = useState<Courier | null>(null);
 
-  if (!currentUser) return null;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCurrentUser(DfmStore.getCurrentUser());
+      setCouriers(DfmStore.getCouriers().filter(c => c.direction === 'ENTRANT'));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const activeUser = currentUser || DfmStore.getInitialUser();
 
   const handleSubmitToDirectrice = (id: string) => {
     try {
@@ -69,7 +77,7 @@ export default function CourriersEntrantsPage() {
           </p>
         </div>
 
-        {DfmStore.hasPermission(currentUser, 'courrier.entrant.creer') && (
+        {DfmStore.hasPermission(activeUser, 'courrier.entrant.creer') && (
           <Link
             href="/courriers-entrants/nouveau"
             className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-[#6971B0] hover:bg-indigo-700 text-white font-semibold text-xs shadow-md transition-all shrink-0"
@@ -291,7 +299,7 @@ export default function CourriersEntrantsPage() {
 
             {/* Bottom Actions */}
             <div className="border-t border-slate-100 pt-4 space-y-2">
-              {selectedCourier.status === 'ENREGISTRE' && DfmStore.hasPermission(currentUser, 'courrier.entrant.transmettre_examen') && (
+              {selectedCourier.status === 'ENREGISTRE' && DfmStore.hasPermission(activeUser, 'courrier.entrant.transmettre_examen') && (
                 <button
                   onClick={() => handleSubmitToDirectrice(selectedCourier.id)}
                   className="w-full py-2.5 bg-purple-700 hover:bg-purple-800 text-white rounded-xl font-semibold text-xs shadow-md transition-colors flex items-center justify-center space-x-2"
@@ -301,7 +309,7 @@ export default function CourriersEntrantsPage() {
                 </button>
               )}
 
-              {selectedCourier.status === 'A_EXAMINER' && DfmStore.hasPermission(currentUser, 'courrier.examiner') && (
+              {selectedCourier.status === 'A_EXAMINER' && DfmStore.hasPermission(activeUser, 'courrier.examiner') && (
                 <Link
                   href={`/a-examiner/${selectedCourier.id}`}
                   className="w-full py-2.5 bg-[#6971B0] hover:bg-indigo-700 text-white rounded-xl font-semibold text-xs shadow-md transition-colors flex items-center justify-center space-x-2"

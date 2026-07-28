@@ -179,3 +179,15 @@ export interface AuditLogEntry {
   timestamp: string;
   ipAddress?: string;
 }
+
+export interface DocumentTypeConfig {
+  id: string;
+  name: string;
+  code: string;
+  defaultPriority: PriorityLevel;
+  requiredDocuments: string[];
+  defaultWorkflowName: string;
+  defaultInstructions: FicheInstructionCode[];
+  defaultUnits: string[];
+  active: boolean;
+}

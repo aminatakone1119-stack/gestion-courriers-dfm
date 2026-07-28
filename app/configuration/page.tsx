@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { DfmStore } from '@/lib/mock-store';
-import { UserProfile, OrganizationalUnit } from '@/lib/types';
+import { UserProfile, OrganizationalUnit, DocumentTypeConfig, PriorityLevel, FicheInstructionCode } from '@/lib/types';
+import { FICHE_INSTRUCTIONS } from '@/lib/constants';
 import {
   Sliders,
   Building2,
@@ -15,15 +16,18 @@ import {
   X,
   AlertCircle,
   Save,
-  Check
+  Check,
+  FileText,
+  Clock,
+  Tag
 } from 'lucide-react';
 
 export default function ConfigurationPage() {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => DfmStore.getCurrentUser());
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [activeTab, setActiveTab] = useState<'ORGANIGRAMME' | 'TYPES' | 'WORKFLOWS'>('ORGANIGRAMME');
 
   // Dynamic Units State
-  const [units, setUnits] = useState<OrganizationalUnit[]>(() => DfmStore.getUnits());
+  const [units, setUnits] = useState<OrganizationalUnit[]>([]);
   const [showUnitModal, setShowUnitModal] = useState(false);
   const [editingUnit, setEditingUnit] = useState<OrganizationalUnit | null>(null);
 
@@ -34,19 +38,31 @@ export default function ConfigurationPage() {
   const [unitParentId, setUnitParentId] = useState<string>('DFM');
   const [unitError, setUnitError] = useState<string | null>(null);
 
-  // Dynamic Courier Types State
-  const [courierTypes, setCourierTypes] = useState<string[]>(() => DfmStore.getCourierTypes());
-  const [newTypeName, setNewTypeName] = useState('');
-  const [typeError, setTypeError] = useState<string | null>(null);
+  // Dynamic Document Type Configs State
+  const [docConfigs, setDocConfigs] = useState<DocumentTypeConfig[]>([]);
+  const [showTypeModal, setShowTypeModal] = useState(false);
+  const [editingDocConfig, setEditingDocConfig] = useState<DocumentTypeConfig | null>(null);
+
+  // Doc Config Form State
+  const [docName, setDocName] = useState('');
+  const [docCode, setDocCode] = useState('');
+  const [docPriority, setDocPriority] = useState<PriorityLevel>('NORMALE');
+  const [docWorkflow, setDocWorkflow] = useState('');
+  const [docRequiredDocs, setDocRequiredDocs] = useState<string>('');
+  const [docInstructions, setDocInstructions] = useState<FicheInstructionCode[]>([]);
+  const [docUnits, setDocUnits] = useState<string[]>([]);
+  const [typeModalError, setTypeModalError] = useState<string | null>(null);
 
   useEffect(() => {
-    const user = DfmStore.getCurrentUser();
-    if (user?.id !== currentUser?.id) {
-      setCurrentUser(user);
-    }
-  }, [currentUser?.id]);
+    const timer = setTimeout(() => {
+      setCurrentUser(DfmStore.getCurrentUser());
+      setUnits(DfmStore.getUnits());
+      setDocConfigs(DfmStore.getDocumentTypeConfigs());
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
-  if (!currentUser) return null;
+  const activeUser = currentUser || DfmStore.getInitialUser();
 
   // Handlers for Units
   const handleOpenUnitModal = (unitToEdit?: OrganizationalUnit) => {
@@ -71,7 +87,6 @@ export default function ConfigurationPage() {
     e.preventDefault();
     setUnitError(null);
 
-    // Regex Validation: Code must be 2-12 uppercase alphanumerics/underscores
     const codeRegex = /^[A-Z0-9_]{2,12}$/;
     if (!codeRegex.test(unitCode.trim())) {
       setUnitError('Le code doit contenir 2 à 12 majuscules sans espaces (ex: DIV_FIN, SEC_APPRO).');
@@ -104,26 +119,61 @@ export default function ConfigurationPage() {
     }
   };
 
-  // Handlers for Courier Types
-  const handleAddType = (e: React.FormEvent) => {
-    e.preventDefault();
-    setTypeError(null);
+  // Handlers for Document Types
+  const handleOpenTypeModal = (configToEdit?: DocumentTypeConfig) => {
+    if (configToEdit) {
+      setEditingDocConfig(configToEdit);
+      setDocName(configToEdit.name);
+      setDocCode(configToEdit.code);
+      setDocPriority(configToEdit.defaultPriority);
+      setDocWorkflow(configToEdit.defaultWorkflowName);
+      setDocRequiredDocs(configToEdit.requiredDocuments.join(', '));
+      setDocInstructions(configToEdit.defaultInstructions);
+      setDocUnits(configToEdit.defaultUnits);
+    } else {
+      setEditingDocConfig(null);
+      setDocName('');
+      setDocCode('');
+      setDocPriority('NORMALE');
+      setDocWorkflow('Circuit Standard Général');
+      setDocRequiredDocs('Document scanné original');
+      setDocInstructions(['POUR_ATTRIBUTION', 'DISPOSITION_A_PRENDRE']);
+      setDocUnits(['DIV_FINANCES']);
+    }
+    setTypeModalError(null);
+    setShowTypeModal(true);
+  };
 
-    const typeRegex = /^[A-Za-z0-9\s\'\-àâäéèêëîïôöùûüç]{2,50}$/;
-    if (!typeRegex.test(newTypeName.trim())) {
-      setTypeError('Intitulé invalide (2 à 50 caractères alphabétiques et chiffres).');
+  const handleSaveDocConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTypeModalError(null);
+
+    if (docName.trim().length < 3) {
+      setTypeModalError('Intitulé invalide (minimum 3 caractères).');
       return;
     }
 
-    DfmStore.addCourierType(newTypeName.trim());
-    setCourierTypes(DfmStore.getCourierTypes());
-    setNewTypeName('');
+    const config: DocumentTypeConfig = {
+      id: editingDocConfig ? editingDocConfig.id : `dt-${Date.now()}`,
+      name: docName.trim(),
+      code: docCode.trim().toUpperCase() || docName.trim().toUpperCase().replace(/\s+/g, '_').slice(0, 10),
+      defaultPriority: docPriority,
+      defaultWorkflowName: docWorkflow.trim() || 'Circuit Standard',
+      requiredDocuments: docRequiredDocs.split(',').map(s => s.trim()).filter(Boolean),
+      defaultInstructions: docInstructions,
+      defaultUnits: docUnits,
+      active: true,
+    };
+
+    DfmStore.saveDocumentTypeConfig(config);
+    setDocConfigs(DfmStore.getDocumentTypeConfigs());
+    setShowTypeModal(false);
   };
 
-  const handleDeleteType = (typeName: string) => {
-    if (confirm(`Supprimer la catégorie de courrier "${typeName}" ?`)) {
-      DfmStore.deleteCourierType(typeName);
-      setCourierTypes(DfmStore.getCourierTypes());
+  const handleDeleteDocConfig = (id: string, name: string) => {
+    if (confirm(`Supprimer la configuration du type "${name}" ?`)) {
+      DfmStore.deleteDocumentTypeConfig(id);
+      setDocConfigs(DfmStore.getDocumentTypeConfigs());
     }
   };
 
@@ -140,7 +190,7 @@ export default function ConfigurationPage() {
             Configuration des Unités, Types & Workflows
           </h1>
           <p className="text-slate-500 text-xs mt-0.5">
-            Gestion dynamique de l'organigramme de la DFM, des types de dossiers et des circuits de traitement.
+            Gestion dynamique de l&apos;organigramme de la DFM, des types de dossiers et des circuits de traitement.
           </p>
         </div>
 
@@ -176,7 +226,7 @@ export default function ConfigurationPage() {
               : 'bg-white text-slate-600 hover:bg-slate-100'
           }`}
         >
-          Types de Courriers ({courierTypes.length})
+          Types & Traitements Configurable ({docConfigs.length})
         </button>
 
         <button
@@ -281,7 +331,7 @@ export default function ConfigurationPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Type d'Unité</label>
+                  <label className="block font-semibold text-[#2F3A4C] mb-1">Type d&apos;Unité</label>
                   <select
                     value={unitType}
                     onChange={(e) => setUnitType(e.target.value as any)}
@@ -298,7 +348,7 @@ export default function ConfigurationPage() {
               </div>
 
               <div>
-                <label className="block font-semibold text-[#2F3A4C] mb-1">Nom / Libellé Complet de l'Unité</label>
+                <label className="block font-semibold text-[#2F3A4C] mb-1">Nom / Libellé Complet de l&apos;Unité</label>
                 <input
                   type="text"
                   required
@@ -336,7 +386,7 @@ export default function ConfigurationPage() {
                   className="px-5 py-2 bg-[#EC4887] hover:bg-pink-600 text-white font-semibold rounded-xl shadow-md transition-all flex items-center space-x-1.5"
                 >
                   <Save className="w-4 h-4" />
-                  <span>Enregistrer l'Unité</span>
+                  <span>Enregistrer l&apos;Unité</span>
                 </button>
               </div>
             </form>
@@ -344,60 +394,226 @@ export default function ConfigurationPage() {
         </div>
       )}
 
-      {/* Tab 2: Types de courriers Management */}
+      {/* Tab 2: Types de courriers & Traitements Configurable */}
       {activeTab === 'TYPES' && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-6 text-xs">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h2 className="text-sm font-bold text-[#2F3A4C] flex items-center space-x-2">
-              <Layers className="w-4 h-4 text-[#6971B0]" />
-              <span>Gestion des Types & Catégories de Courriers</span>
-            </h2>
+            <div>
+              <h2 className="text-sm font-bold text-[#2F3A4C] flex items-center space-x-2">
+                <Layers className="w-4 h-4 text-[#6971B0]" />
+                <span>Configuration Avancée des Types de Documents & Traitements</span>
+              </h2>
+              <p className="text-slate-500 text-xs mt-0.5">
+                Définissez les pièces requises, la priorité par défaut, les consignes Fiche et les divisions d&apos;attribution par type.
+              </p>
+            </div>
+            <button
+              onClick={() => handleOpenTypeModal()}
+              className="px-4 py-2 bg-[#6971B0] hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md transition-all flex items-center space-x-2 shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nouveau Type Configurable</span>
+            </button>
           </div>
 
-          {/* Form to add new type */}
-          <form onSubmit={handleAddType} className="p-4 bg-[#F6E6EF]/40 rounded-2xl border border-[#EC4887]/20 space-y-3">
-            <h3 className="font-bold text-[#2F3A4C]">Ajouter un Nouveau Type de Dossier</h3>
-            {typeError && (
-              <p className="text-red-600 font-medium text-[11px]">{typeError}</p>
-            )}
-            <div className="flex items-center gap-3">
-              <input
-                type="text"
-                value={newTypeName}
-                onChange={(e) => setNewTypeName(e.target.value)}
-                placeholder="ex: Projet de Marché Public, Bordereau d'envoi..."
-                className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 bg-[#6971B0] hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-xs transition-all flex items-center space-x-1.5 shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Ajouter</span>
-              </button>
-            </div>
-          </form>
-
-          {/* List of Courier Types */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {courierTypes.map((type) => (
+          {/* List of Document Type Configurations */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {docConfigs.map((config) => (
               <div
-                key={type}
-                className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 font-bold text-[#2F3A4C] flex items-center justify-between hover:border-[#6971B0] transition-colors"
+                key={config.id}
+                className="p-5 bg-slate-50/80 rounded-2xl border border-slate-200 hover:border-[#6971B0] transition-all space-y-3.5 relative group"
               >
-                <div className="flex items-center space-x-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>{type}</span>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-mono text-[10px] font-bold text-[#6971B0] bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
+                      {config.code}
+                    </span>
+                    <h3 className="text-sm font-bold text-[#2F3A4C] mt-1">{config.name}</h3>
+                  </div>
+
+                  <div className="flex items-center space-x-1 shrink-0">
+                    <button
+                      onClick={() => handleOpenTypeModal(config)}
+                      className="p-1.5 text-slate-500 hover:text-[#6971B0] hover:bg-white rounded-lg transition-colors"
+                      title="Modifier"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteDocConfig(config.id, config.name)}
+                      className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-white rounded-lg transition-colors"
+                      title="Supprimer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-                <button
-                  onClick={() => handleDeleteType(type)}
-                  className="p-1 text-slate-400 hover:text-red-600 transition-colors"
-                  title="Supprimer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+
+                <div className="grid grid-cols-2 gap-2 bg-white p-3 rounded-xl border border-slate-100 text-[11px]">
+                  <div>
+                    <span className="text-slate-400 font-medium block">Priorité par défaut:</span>
+                    <span className="font-bold text-[#EC4887]">{config.defaultPriority}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 font-medium block">Circuit Associé:</span>
+                    <span className="font-bold text-[#2F3A4C] truncate block">{config.defaultWorkflowName}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="text-slate-400 font-medium text-[10px] uppercase block mb-1">Pièces / Documents requis:</span>
+                  <div className="flex flex-wrap gap-1">
+                    {config.requiredDocuments.map((doc, idx) => (
+                      <span key={idx} className="bg-white text-slate-700 text-[10px] px-2 py-0.5 rounded-md border border-slate-200 font-medium">
+                        {doc}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="text-slate-400 font-medium text-[10px] uppercase block mb-1">Unité(s) de traitement par défaut:</span>
+                  <div className="flex flex-wrap gap-1">
+                    {config.defaultUnits.map((uCode) => (
+                      <span key={uCode} className="bg-[#F6E6EF] text-[#EC4887] text-[10px] font-bold px-2 py-0.5 rounded-md">
+                        {uCode}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Form: Add/Edit Document Type Config */}
+      {showTypeModal && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-xl w-full border border-slate-200 shadow-2xl p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="text-sm font-bold text-[#2F3A4C] flex items-center space-x-2">
+                <Layers className="w-4 h-4 text-[#6971B0]" />
+                <span>{editingDocConfig ? 'Modifier le Type Configurable' : 'Créer un Nouveau Type de Document'}</span>
+              </h2>
+              <button onClick={() => setShowTypeModal(false)} className="p-1 text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {typeModalError && (
+              <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl border border-red-200 flex items-start space-x-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{typeModalError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveDocConfig} className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-[#2F3A4C] mb-1">Intitulé du Type</label>
+                  <input
+                    type="text"
+                    required
+                    value={docName}
+                    onChange={(e) => setDocName(e.target.value)}
+                    placeholder="ex: Demande de Stage, Facture Prestation..."
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#2F3A4C] mb-1">Code Technique</label>
+                  <input
+                    type="text"
+                    value={docCode}
+                    onChange={(e) => setDocCode(e.target.value.toUpperCase())}
+                    placeholder="ex: STAGE_ACAD"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0] uppercase font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-[#2F3A4C] mb-1">Priorité par Défaut</label>
+                  <select
+                    value={docPriority}
+                    onChange={(e) => setDocPriority(e.target.value as PriorityLevel)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                  >
+                    <option value="NORMALE">NORMALE</option>
+                    <option value="URGENT">URGENT</option>
+                    <option value="TRES_URGENT">TRES_URGENT</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-[#2F3A4C] mb-1">Workflow Associé</label>
+                  <input
+                    type="text"
+                    value={docWorkflow}
+                    onChange={(e) => setDocWorkflow(e.target.value)}
+                    placeholder="Circuit Standard Général"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#2F3A4C] mb-1">Pièces & Documents Requis (séparés par une virgule)</label>
+                <input
+                  type="text"
+                  value={docRequiredDocs}
+                  onChange={(e) => setDocRequiredDocs(e.target.value)}
+                  placeholder="Lettre de demande, CV des étudiants, Relevé de notes..."
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#2F3A4C] mb-1">Consignes / Instructions par Défaut</label>
+                <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 max-h-36 overflow-y-auto">
+                  {FICHE_INSTRUCTIONS.map((inst) => {
+                    const isSelected = docInstructions.includes(inst.code);
+                    return (
+                      <label key={inst.code} className="flex items-center space-x-2 cursor-pointer text-[11px] text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => {
+                            if (isSelected) {
+                              setDocInstructions(docInstructions.filter(i => i !== inst.code));
+                            } else {
+                              setDocInstructions([...docInstructions, inst.code]);
+                            }
+                          }}
+                          className="rounded text-[#6971B0] focus:ring-[#6971B0]"
+                        />
+                        <span className="truncate">{inst.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowTypeModal(false)}
+                  className="px-4 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-[#6971B0] hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md transition-all flex items-center space-x-1.5"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>Enregistrer la Configuration</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -442,7 +658,7 @@ export default function ConfigurationPage() {
                 <span>➔</span>
                 <span className="bg-white p-2 rounded-lg border border-pink-200 shadow-2xs font-semibold">4. Planning Stage Secrétariat</span>
                 <span>➔</span>
-                <span className="bg-white p-2 rounded-lg border border-pink-200 shadow-2xs font-semibold">5. Insertion Unité d'Accueil</span>
+                <span className="bg-white p-2 rounded-lg border border-pink-200 shadow-2xs font-semibold">5. Insertion Unité d&apos;Accueil</span>
               </div>
             </div>
           </div>
