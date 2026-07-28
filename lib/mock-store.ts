@@ -1,0 +1,779 @@
+import { COURIER_TYPES, FICHE_INSTRUCTIONS, MOCK_USERS, ORGANIZATIONAL_UNITS } from './constants';
+import { Assignment, AuditLogEntry, Courier, Decision, FicheInstructionCode, PriorityLevel, UserPermission, UserProfile } from './types';
+
+const STORAGE_KEY_COURIERS = 'dfm_courrier_items_v1';
+const STORAGE_KEY_USER = 'dfm_courrier_current_user_v1';
+const STORAGE_KEY_AUDIT = 'dfm_courrier_audit_logs_v1';
+const STORAGE_KEY_PERMISSIONS = 'dfm_courrier_direct_perms_v1';
+const STORAGE_KEY_UNITS = 'dfm_courrier_units_v1';
+const STORAGE_KEY_TYPES = 'dfm_courrier_types_v1';
+const STORAGE_KEY_USERS = 'dfm_courrier_users_v1';
+
+const INITIAL_COURIERS: Courier[] = [
+  {
+    id: 'courier-001',
+    direction: 'ENTRANT',
+    internalNumber: '2026/000142/DFM-MTFPDS',
+    externalReference: 'N° 402/USJPB-RECT',
+    receptionDate: '2026-07-26',
+    documentDate: '2026-07-24',
+    sender: 'Université des Sciences Juridiques et Politiques de Bamako (USJPB)',
+    recipientExternal: 'Mme la Directrice de la DFM-MTFPDS',
+    subject: 'Demande de stage académique pour 3 étudiants de Master en Finances Publiques',
+    courierType: 'Demande de stage',
+    priority: 'URGENTE',
+    confidentiality: 'PUBLIC',
+    status: 'A_EXAMINER',
+    registeredBy: 'user-secretaire',
+    originUnitId: 'SECRETARIAT_COURRIER',
+    currentStep: 'Examen par la Directrice',
+    deadline: '2026-08-05',
+    documents: [
+      {
+        id: 'doc-001',
+        courierId: 'courier-001',
+        title: 'Courrier original_Demande_stage_USJPB.pdf',
+        category: 'ORIGINAL',
+        fileName: 'Demande_stage_USJPB_signed.pdf',
+        fileSize: 1240500,
+        mimeType: 'application/pdf',
+        fileUrl: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+        version: 1,
+        uploadedAt: '2026-07-26T09:15:00Z',
+      },
+    ],
+    decisions: [],
+    assignments: [],
+    createdAt: '2026-07-26T09:15:00Z',
+    updatedAt: '2026-07-26T09:20:00Z',
+  },
+  {
+    id: 'courier-002',
+    direction: 'ENTRANT',
+    internalNumber: '2026/000141/DFM-MTFPDS',
+    externalReference: 'N° FAC-2026-089',
+    receptionDate: '2026-07-25',
+    documentDate: '2026-07-22',
+    sender: 'Société MALI-TECH S.A.R.L.',
+    subject: 'Bordereau de livraison et facture des équipements informatiques pour le CDI',
+    courierType: 'Facture / Décompte',
+    priority: 'NORMALE',
+    confidentiality: 'PUBLIC',
+    status: 'IMPUTE',
+    registeredBy: 'user-secretaire',
+    originUnitId: 'SECRETARIAT_COURRIER',
+    currentStep: 'Prise en charge par la Division Approvisionnement & CDI',
+    deadline: '2026-08-10',
+    documents: [
+      {
+        id: 'doc-002',
+        courierId: 'courier-002',
+        title: 'Bordereau_Livraison_MALI_TECH.pdf',
+        category: 'ORIGINAL',
+        fileName: 'Bordereau_MALI_TECH.pdf',
+        fileSize: 850000,
+        mimeType: 'application/pdf',
+        fileUrl: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+        version: 1,
+        uploadedAt: '2026-07-25T11:00:00Z',
+      },
+    ],
+    decisions: [
+      {
+        id: 'dec-002',
+        courierId: 'courier-002',
+        reviewedBy: 'user-directrice',
+        reviewerRole: 'Directrice DFM',
+        decisionType: 'IMPUTE',
+        instructions: ['POUR_ATTRIBUTION', 'DISPOSITION_A_PRENDRE', 'POUR_EXPLOITATION'],
+        assignedUnitIds: ['DIV_APPRO', 'CDI'],
+        priority: 'NORMALE',
+        deadline: '2026-08-10',
+        observationDfm: 'Vérifier la conformité de la livraison avec les fiches de réception du CDI.',
+        createdAt: '2026-07-25T14:30:00Z',
+      },
+    ],
+    assignments: [
+      {
+        id: 'ass-001',
+        courierId: 'courier-002',
+        decisionId: 'dec-002',
+        unitId: 'DIV_APPRO',
+        isMainRecipient: true,
+        status: 'ASSIGNEE',
+        assignedAt: '2026-07-25T15:00:00Z',
+      },
+      {
+        id: 'ass-002',
+        courierId: 'courier-002',
+        decisionId: 'dec-002',
+        unitId: 'CDI',
+        isMainRecipient: false,
+        status: 'RECUE',
+        assignedAt: '2026-07-25T15:00:00Z',
+        acknowledgedAt: '2026-07-26T08:30:00Z',
+        acknowledgedBy: 'M. le Chef CDI',
+      },
+    ],
+    createdAt: '2026-07-25T11:00:00Z',
+    updatedAt: '2026-07-25T15:00:00Z',
+  },
+  {
+    id: 'courier-003',
+    direction: 'ENTRANT',
+    internalNumber: '2026/000140/DFM-MTFPDS',
+    externalReference: 'N° 1088/MEF-DGB',
+    receptionDate: '2026-07-20',
+    documentDate: '2026-07-18',
+    sender: 'Ministère de l\'Économie et des Finances - Direction Générale du Budget',
+    subject: 'Transmis des instructions relatives au cadrage budgétaire 2027',
+    courierType: 'Courrier général',
+    priority: 'TRES_URGENTE',
+    confidentiality: 'RESTREINT',
+    status: 'EN_TRAITEMENT',
+    registeredBy: 'user-secretaire',
+    originUnitId: 'SECRETARIAT_COURRIER',
+    currentStep: 'Traitement par la Division des Finances',
+    deadline: '2026-07-30',
+    documents: [
+      {
+        id: 'doc-003',
+        courierId: 'courier-003',
+        title: 'Cadrage_Budgetaire_2027_MEF.pdf',
+        category: 'ORIGINAL',
+        fileName: 'Cadrage_Budgetaire_2027_MEF.pdf',
+        fileSize: 2100000,
+        mimeType: 'application/pdf',
+        fileUrl: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+        version: 1,
+        uploadedAt: '2026-07-20T10:00:00Z',
+      },
+    ],
+    decisions: [
+      {
+        id: 'dec-003',
+        courierId: 'courier-003',
+        reviewedBy: 'user-directrice',
+        reviewerRole: 'Directrice DFM',
+        decisionType: 'IMPUTE',
+        instructions: ['URGENT', 'SYNTHESE', 'POUR_ELEMENT_REPONSE', 'ME_RAPPELER'],
+        assignedUnitIds: ['DIV_FINANCES', 'SEC_ETUDE_BUDGET'],
+        priority: 'TRES_URGENTE',
+        deadline: '2026-07-30',
+        observationDfm: 'Élaborer d\'urgence une note de synthèse à présenter lors de la réunion de cabinet.',
+        createdAt: '2026-07-20T11:30:00Z',
+      },
+    ],
+    assignments: [
+      {
+        id: 'ass-003',
+        courierId: 'courier-003',
+        decisionId: 'dec-003',
+        unitId: 'DIV_FINANCES',
+        isMainRecipient: true,
+        status: 'EN_COURS',
+        assignedAt: '2026-07-20T12:00:00Z',
+        acknowledgedAt: '2026-07-20T14:10:00Z',
+        acknowledgedBy: 'M. Amadou COULIBALY',
+        notes: 'Saisie de la note de cadrage en cours par la Section Étude et Préparation du Budget.',
+      },
+    ],
+    createdAt: '2026-07-20T10:00:00Z',
+    updatedAt: '2026-07-20T14:10:00Z',
+  },
+];
+
+export class DfmStore {
+  private static getStored<T>(key: string, defaultValue: T): T {
+    if (typeof window === 'undefined') return defaultValue;
+    try {
+      const item = localStorage.getItem(key);
+      return item ? JSON.parse(item) : defaultValue;
+    } catch {
+      return defaultValue;
+    }
+  }
+
+  private static setStored<T>(key: string, value: T): void {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {
+      console.error('Storage error:', e);
+    }
+  }
+
+  // Current Logged-in User Context
+  static getCurrentUser(): UserProfile {
+    const saved = this.getStored<UserProfile | null>(STORAGE_KEY_USER, null);
+    if (saved) return saved;
+    // Default to Directrice initially
+    return this.getUsers()[0];
+  }
+
+  static setCurrentUser(userId: string): UserProfile {
+    const users = this.getUsers();
+    const found = users.find(u => u.id === userId) || users[0];
+    this.setStored(STORAGE_KEY_USER, found);
+    this.addAuditEntry(found.id, found.fullName, found.roleCode, 'USER_SWITCH', 'UserProfile', found.id, `Changement de rôle vers ${found.fullName}`);
+    return found;
+  }
+
+  // Get all Users (Dynamic Storage)
+  static getUsers(): UserProfile[] {
+    return this.getStored<UserProfile[]>(STORAGE_KEY_USERS, MOCK_USERS);
+  }
+
+  static saveUser(user: UserProfile): void {
+    const list = this.getUsers();
+    const index = list.findIndex(u => u.id === user.id);
+    if (index >= 0) {
+      list[index] = user;
+    } else {
+      list.push(user);
+    }
+    this.setStored(STORAGE_KEY_USERS, list);
+    const actor = this.getCurrentUser();
+    this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'USER_SAVED', 'UserProfile', user.id, `Enregistrement/Modification du compte de ${user.fullName} (${user.roleCode})`);
+  }
+
+  static toggleUserActive(userId: string): void {
+    const list = this.getUsers();
+    const user = list.find(u => u.id === userId);
+    if (user) {
+      user.active = !user.active;
+      this.setStored(STORAGE_KEY_USERS, list);
+      const actor = this.getCurrentUser();
+      this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'USER_STATUS_TOGGLED', 'UserProfile', user.id, `Statut du compte ${user.fullName} changé à : ${user.active ? 'Actif' : 'Inactif'}`);
+    }
+  }
+
+  // Organizational Units Management
+  static getUnits(): typeof ORGANIZATIONAL_UNITS {
+    return this.getStored(STORAGE_KEY_UNITS, ORGANIZATIONAL_UNITS);
+  }
+
+  static saveUnit(unit: (typeof ORGANIZATIONAL_UNITS)[0]): void {
+    const list = this.getUnits();
+    const index = list.findIndex(u => u.id === unit.id);
+    if (index >= 0) {
+      list[index] = unit;
+    } else {
+      list.push(unit);
+    }
+    this.setStored(STORAGE_KEY_UNITS, list);
+    const actor = this.getCurrentUser();
+    this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'UNIT_SAVED', 'OrganizationalUnit', unit.id, `Création/Modification de l'unité ${unit.code} - ${unit.name}`);
+  }
+
+  static deleteUnit(unitId: string): void {
+    const list = this.getUnits().filter(u => u.id !== unitId);
+    this.setStored(STORAGE_KEY_UNITS, list);
+    const actor = this.getCurrentUser();
+    this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'UNIT_DELETED', 'OrganizationalUnit', unitId, `Suppression de l'unité ${unitId}`);
+  }
+
+  // Courier Types Management
+  static getCourierTypes(): string[] {
+    return this.getStored<string[]>(STORAGE_KEY_TYPES, COURIER_TYPES);
+  }
+
+  static addCourierType(typeName: string): void {
+    const list = this.getCourierTypes();
+    if (!list.includes(typeName.trim())) {
+      list.push(typeName.trim());
+      this.setStored(STORAGE_KEY_TYPES, list);
+      const actor = this.getCurrentUser();
+      this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'COURIER_TYPE_ADDED', 'CourierType', typeName, `Ajout de la catégorie de courrier: ${typeName}`);
+    }
+  }
+
+  static deleteCourierType(typeName: string): void {
+    const list = this.getCourierTypes().filter(t => t !== typeName);
+    this.setStored(STORAGE_KEY_TYPES, list);
+    const actor = this.getCurrentUser();
+    this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'COURIER_TYPE_DELETED', 'CourierType', typeName, `Suppression de la catégorie de courrier: ${typeName}`);
+  }
+
+  // Direct permissions setup
+  static getDirectPermissions(userId: string): UserPermission[] {
+    const all = this.getStored<Record<string, UserPermission[]>>(STORAGE_KEY_PERMISSIONS, {});
+    return all[userId] || [];
+  }
+
+  static addDirectPermission(userId: string, permission: UserPermission): void {
+    const currentUser = this.getCurrentUser();
+    const all = this.getStored<Record<string, UserPermission[]>>(STORAGE_KEY_PERMISSIONS, {});
+    const list = all[userId] || [];
+    // Replace if code exists
+    const updated = [...list.filter(p => p.permissionCode !== permission.permissionCode), permission];
+    all[userId] = updated;
+    this.setStored(STORAGE_KEY_PERMISSIONS, all);
+    this.addAuditEntry(currentUser.id, currentUser.fullName, currentUser.roleCode, 'GRANT_PERMISSION', 'UserPermission', userId, `Permission direct ${permission.effect} [${permission.permissionCode}] accordée à ${userId}`);
+  }
+
+  static removeDirectPermission(userId: string, permissionCode: string): void {
+    const currentUser = this.getCurrentUser();
+    const all = this.getStored<Record<string, UserPermission[]>>(STORAGE_KEY_PERMISSIONS, {});
+    const list = all[userId] || [];
+    all[userId] = list.filter(p => p.permissionCode !== permissionCode);
+    this.setStored(STORAGE_KEY_PERMISSIONS, all);
+    this.addAuditEntry(currentUser.id, currentUser.fullName, currentUser.roleCode, 'REVOKE_PERMISSION', 'UserPermission', userId, `Permission direct [${permissionCode}] révoquée pour ${userId}`);
+  }
+
+  // Check if current user has permission
+  static hasPermission(user: UserProfile, permissionCode: string): boolean {
+    if (user.roleCode === 'SUPER_ADMIN') return true;
+
+    // 1. Direct permissions check first (ALLOW / DENY)
+    const direct = this.getDirectPermissions(user.id);
+    const directMatch = direct.find(p => p.permissionCode === permissionCode);
+    if (directMatch) {
+      if (directMatch.effect === 'DENY') return false;
+      if (directMatch.effect === 'ALLOW') return true;
+    }
+
+    // 2. Role permissions check
+    const roleMap: Record<string, string[]> = {
+      DIRECTRICE: [
+        'courrier.examiner',
+        'courrier.decider',
+        'courrier.imputer',
+        'courrier.retourner_correction',
+        'courrier.definir_echeance',
+        'courrier.classer_directement',
+        'courrier.reouvrir',
+        'signature.gerer_propre',
+        'signature.appliquer',
+        'dashboard.organisation.lire',
+        'audit.lire',
+      ],
+      DFM_ADJOINT: [
+        'courrier.examiner',
+        'courrier.decider',
+        'courrier.imputer',
+        'courrier.definir_echeance',
+        'signature.gerer_propre',
+        'signature.appliquer',
+        'dashboard.organisation.lire',
+      ],
+      SECRETAIRE_COURRIER: [
+        'courrier.entrant.lire',
+        'courrier.entrant.creer',
+        'courrier.entrant.modifier_brouillon',
+        'courrier.entrant.enregistrer',
+        'courrier.entrant.transmettre_examen',
+        'courrier.sortant.lire',
+        'courrier.sortant.creer',
+        'courrier.sortant.enregistrer',
+        'courrier.sortant.expedier',
+        'affectation.creer',
+        'dashboard.personnel.lire',
+        'dashboard.unite.lire',
+      ],
+      CHEF_UNITE: [
+        'courrier.entrant.lire',
+        'affectation.accuser_reception',
+        'affectation.prendre_en_charge',
+        'affectation.signaler_erreur',
+        'traitement.mettre_a_jour',
+        'traitement.ajouter_document',
+        'traitement.terminer',
+        'dashboard.unite.lire',
+      ],
+    };
+
+    const allowedInRole = roleMap[user.roleCode] || [];
+    return allowedInRole.includes(permissionCode);
+  }
+
+  // Couriers CRUD
+  static getCouriers(): Courier[] {
+    return this.getStored<Courier[]>(STORAGE_KEY_COURIERS, INITIAL_COURIERS);
+  }
+
+  static getCourierById(id: string): Courier | undefined {
+    return this.getCouriers().find(c => c.id === id);
+  }
+
+  static saveCourier(courier: Courier): void {
+    const list = this.getCouriers();
+    const index = list.findIndex(c => c.id === courier.id);
+    if (index >= 0) {
+      list[index] = courier;
+    } else {
+      list.unshift(courier);
+    }
+    this.setStored(STORAGE_KEY_COURIERS, list);
+  }
+
+  // Generate Next Sequential Internal Number e.g. "2026/000143/DFM-MTFPDS"
+  static generateInternalNumber(): string {
+    const year = new Date().getFullYear();
+    const list = this.getCouriers();
+    const count = list.length + 143;
+    const numStr = String(count).padStart(6, '0');
+    return `${year}/${numStr}/DFM-MTFPDS`;
+  }
+
+  // Duplicate check for incoming mail
+  static checkForDuplicate(sender: string, externalRef?: string, subject?: string): Courier | undefined {
+    const couriers = this.getCouriers();
+    return couriers.find(c => {
+      if (externalRef && c.externalReference && c.externalReference.trim().toLowerCase() === externalRef.trim().toLowerCase()) {
+        return true;
+      }
+      if (c.sender.toLowerCase().includes(sender.toLowerCase()) && subject && c.subject.toLowerCase().includes(subject.toLowerCase().substring(0, 15))) {
+        return true;
+      }
+      return false;
+    });
+  }
+
+  // Register Incoming Courier (Secrétariat)
+  static registerIncomingCourier(data: {
+    sender: string;
+    externalReference?: string;
+    receptionDate: string;
+    documentDate: string;
+    subject: string;
+    courierType: string;
+    priority: PriorityLevel;
+    confidentiality: 'PUBLIC' | 'RESTREINT' | 'CONFIDENTIEL';
+    fileName?: string;
+  }): Courier {
+    const currentUser = this.getCurrentUser();
+    const internalNumber = this.generateInternalNumber();
+    const now = new Date().toISOString();
+
+    const newCourier: Courier = {
+      id: `courier-${Date.now()}`,
+      direction: 'ENTRANT',
+      internalNumber,
+      externalReference: data.externalReference || undefined,
+      receptionDate: data.receptionDate,
+      documentDate: data.documentDate,
+      sender: data.sender,
+      subject: data.subject,
+      courierType: data.courierType,
+      priority: data.priority,
+      confidentiality: data.confidentiality,
+      status: 'ENREGISTRE',
+      registeredBy: currentUser.id,
+      originUnitId: currentUser.unitId,
+      currentStep: 'Enregistré - En attente de soumission',
+      documents: data.fileName ? [
+        {
+          id: `doc-${Date.now()}`,
+          courierId: `courier-${Date.now()}`,
+          title: data.fileName,
+          category: 'ORIGINAL',
+          fileName: data.fileName,
+          fileSize: 1024 * 750,
+          mimeType: 'application/pdf',
+          fileUrl: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+          version: 1,
+          uploadedAt: now,
+        },
+      ] : [],
+      decisions: [],
+      assignments: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.saveCourier(newCourier);
+    this.addAuditEntry(
+      currentUser.id,
+      currentUser.fullName,
+      currentUser.roleCode,
+      'COURIER_REGISTERED',
+      'Courier',
+      newCourier.id,
+      `Enregistrement du courrier N° ${internalNumber} de ${data.sender}`
+    );
+
+    return newCourier;
+  }
+
+  // Submit Courier to Directrice
+  static submitToDirectrice(courierId: string): Courier {
+    const courier = this.getCourierById(courierId);
+    if (!courier) throw new Error('Courrier introuvable');
+
+    const currentUser = this.getCurrentUser();
+    courier.status = 'A_EXAMINER';
+    courier.currentStep = 'Soumis à l\'examen de la Directrice';
+    courier.updatedAt = new Date().toISOString();
+
+    this.saveCourier(courier);
+    this.addAuditEntry(
+      currentUser.id,
+      currentUser.fullName,
+      currentUser.roleCode,
+      'COURIER_SUBMITTED_FOR_REVIEW',
+      'Courier',
+      courier.id,
+      `Transmission du courrier ${courier.internalNumber} à l'examen de la Directrice`
+    );
+
+    return courier;
+  }
+
+  // Directrice Decision & Imputation
+  static recordDecision(
+    courierId: string,
+    decisionData: {
+      decisionType: Decision['decisionType'];
+      instructions: FicheInstructionCode[];
+      assignedUnitIds: string[];
+      priority: PriorityLevel;
+      deadline?: string;
+      observationDfmAdjoint?: string;
+      observationDfm?: string;
+      rejectionReason?: string;
+      applySignature?: boolean;
+    }
+  ): Courier {
+    const courier = this.getCourierById(courierId);
+    if (!courier) throw new Error('Courrier introuvable');
+
+    const currentUser = this.getCurrentUser();
+    const now = new Date().toISOString();
+
+    const newDecision: Decision = {
+      id: `dec-${Date.now()}`,
+      courierId,
+      reviewedBy: currentUser.id,
+      reviewerRole: currentUser.fullName,
+      decisionType: decisionData.decisionType,
+      instructions: decisionData.instructions,
+      assignedUnitIds: decisionData.assignedUnitIds,
+      priority: decisionData.priority,
+      deadline: decisionData.deadline,
+      observationDfmAdjoint: decisionData.observationDfmAdjoint,
+      observationDfm: decisionData.observationDfm,
+      rejectionReason: decisionData.rejectionReason,
+      createdAt: now,
+    };
+
+    courier.decisions.unshift(newDecision);
+    courier.priority = decisionData.priority;
+    if (decisionData.deadline) courier.deadline = decisionData.deadline;
+
+    if (decisionData.decisionType === 'REJETE') {
+      courier.status = 'REJETE';
+      courier.currentStep = 'Rejeté par la Direction';
+    } else if (decisionData.decisionType === 'CLASSER_DIRECTEMENT') {
+      courier.status = 'TERMINE';
+      courier.currentStep = 'Classé directement par la Direction';
+      courier.closedAt = now;
+    } else if (decisionData.decisionType === 'CORRECTION_REQUISE') {
+      courier.status = 'RETOUR_SECRETARIAT';
+      courier.currentStep = 'Retourné au Secrétariat pour correction';
+    } else {
+      courier.status = 'IMPUTE';
+      courier.currentStep = 'Imputé - Transmis aux unités pour exécution';
+
+      // Create Assignments
+      const newAssignments: Assignment[] = decisionData.assignedUnitIds.map((unitId, index) => ({
+        id: `ass-${Date.now()}-${index}`,
+        courierId,
+        decisionId: newDecision.id,
+        unitId,
+        isMainRecipient: index === 0,
+        status: 'ASSIGNEE',
+        assignedAt: now,
+      }));
+
+      courier.assignments.push(...newAssignments);
+    }
+
+    // Apply Signature if requested
+    if (decisionData.applySignature && currentUser.hasActiveSignature && courier.documents.length > 0) {
+      const origDoc = courier.documents[0];
+      const signedDoc = {
+        ...origDoc,
+        id: `doc-signed-${Date.now()}`,
+        category: 'VERSION_SIGNEE' as const,
+        fileName: `SIGNE_${origDoc.fileName}`,
+        version: origDoc.version + 1,
+        signedBy: currentUser.fullName,
+        signedAt: now,
+        hash: `SHA256-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+        uploadedAt: now,
+      };
+      courier.documents.unshift(signedDoc);
+    }
+
+    courier.updatedAt = now;
+    this.saveCourier(courier);
+
+    this.addAuditEntry(
+      currentUser.id,
+      currentUser.fullName,
+      currentUser.roleCode,
+      'DECISION_RECORDED',
+      'Courier',
+      courier.id,
+      `Décision ${decisionData.decisionType} enregistrée par ${currentUser.fullName} pour ${courier.internalNumber}`
+    );
+
+    return courier;
+  }
+
+  // Unit Acknowledge Assignment
+  static acknowledgeAssignment(assignmentId: string, status: 'RECUE' | 'EN_COURS' | 'REJETEE_ERREUR', notes?: string): Courier {
+    const couriers = this.getCouriers();
+    let targetCourier: Courier | undefined;
+
+    for (const c of couriers) {
+      const ass = c.assignments.find(a => a.id === assignmentId);
+      if (ass) {
+        targetCourier = c;
+        const currentUser = this.getCurrentUser();
+        const now = new Date().toISOString();
+
+        ass.status = status;
+        ass.acknowledgedAt = now;
+        ass.acknowledgedBy = currentUser.fullName;
+        if (notes) ass.notes = notes;
+
+        if (status === 'EN_COURS') {
+          c.status = 'EN_TRAITEMENT';
+          c.currentStep = `En traitement dans l'unité ${ass.unitId}`;
+        } else if (status === 'REJETEE_ERREUR') {
+          c.currentStep = `Erreur d'affectation signalée par l'unité ${ass.unitId}`;
+        }
+
+        c.updatedAt = now;
+        this.saveCourier(c);
+
+        this.addAuditEntry(
+          currentUser.id,
+          currentUser.fullName,
+          currentUser.roleCode,
+          'ASSIGNMENT_ACKNOWLEDGED',
+          'Assignment',
+          assignmentId,
+          `Accusé de réception/prise en charge [${status}] par ${currentUser.fullName}`
+        );
+        break;
+      }
+    }
+
+    if (!targetCourier) throw new Error('Affectation introuvable');
+    return targetCourier;
+  }
+
+  // Complete Processing Task in Unit
+  static completeAssignment(assignmentId: string, notes: string, attachmentName?: string): Courier {
+    const couriers = this.getCouriers();
+    let targetCourier: Courier | undefined;
+
+    for (const c of couriers) {
+      const ass = c.assignments.find(a => a.id === assignmentId);
+      if (ass) {
+        targetCourier = c;
+        const currentUser = this.getCurrentUser();
+        const now = new Date().toISOString();
+
+        ass.status = 'TERMINEE';
+        ass.completedAt = now;
+        ass.notes = notes;
+
+        if (attachmentName) {
+          c.documents.push({
+            id: `doc-proof-${Date.now()}`,
+            courierId: c.id,
+            title: `Preuve_Traitement_${attachmentName}`,
+            category: 'PREUVE',
+            fileName: attachmentName,
+            fileSize: 512000,
+            mimeType: 'application/pdf',
+            fileUrl: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
+            version: 1,
+            uploadedAt: now,
+          });
+        }
+
+        // Check if all main assignments completed
+        const allCompleted = c.assignments.every(a => a.status === 'TERMINEE' || a.status === 'REJETEE_ERREUR');
+        if (allCompleted) {
+          c.status = 'TERMINE';
+          c.currentStep = 'Traitement terminé par les unités';
+          c.closedAt = now;
+        }
+
+        c.updatedAt = now;
+        this.saveCourier(c);
+
+        this.addAuditEntry(
+          currentUser.id,
+          currentUser.fullName,
+          currentUser.roleCode,
+          'ASSIGNMENT_COMPLETED',
+          'Assignment',
+          assignmentId,
+          `Traitement finalisé par l'unité avec la note: ${notes}`
+        );
+        break;
+      }
+    }
+
+    if (!targetCourier) throw new Error('Affectation introuvable');
+    return targetCourier;
+  }
+
+  // Audit Log
+  static getAuditLogs(): AuditLogEntry[] {
+    return this.getStored<AuditLogEntry[]>(STORAGE_KEY_AUDIT, [
+      {
+        id: 'audit-001',
+        actorId: 'user-secretaire',
+        actorName: 'Mme Fatoumata TRAORÉ',
+        actorRole: 'SECRETAIRE_COURRIER',
+        action: 'COURIER_REGISTERED',
+        resourceType: 'Courier',
+        resourceId: 'courier-001',
+        details: 'Enregistrement initial du courrier 2026/000142/DFM-MTFPDS',
+        timestamp: '2026-07-26T09:15:00Z',
+      },
+      {
+        id: 'audit-002',
+        actorId: 'user-secretaire',
+        actorName: 'Mme Fatoumata TRAORÉ',
+        actorRole: 'SECRETAIRE_COURRIER',
+        action: 'COURIER_SUBMITTED_FOR_REVIEW',
+        resourceType: 'Courier',
+        resourceId: 'courier-001',
+        details: 'Soumission à l\'examen de Mme la Directrice DFM',
+        timestamp: '2026-07-26T09:20:00Z',
+      },
+    ]);
+  }
+
+  static addAuditEntry(
+    actorId: string,
+    actorName: string,
+    actorRole: string,
+    action: string,
+    resourceType: string,
+    resourceId: string,
+    details: string
+  ): void {
+    const logs = this.getAuditLogs();
+    logs.unshift({
+      id: `audit-${Date.now()}`,
+      actorId,
+      actorName,
+      actorRole,
+      action,
+      resourceType,
+      resourceId,
+      details,
+      timestamp: new Date().toISOString(),
+    });
+    this.setStored(STORAGE_KEY_AUDIT, logs);
+  }
+}

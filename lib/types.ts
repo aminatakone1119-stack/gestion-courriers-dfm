@@ -1,0 +1,181 @@
+// Domain Types for DFM Courrier
+
+export type DirectionType = 'ENTRANT' | 'SORTANT';
+
+export type CourierStatus = 
+  | 'BROUILLON'
+  | 'ENREGISTRE'
+  | 'A_EXAMINER'
+  | 'IMPUTE'
+  | 'EN_TRAITEMENT'
+  | 'RETOUR_SECRETARIAT'
+  | 'EN_ATTENTE_SIGNATURE'
+  | 'TERMINE'
+  | 'REJETE'
+  | 'ARCHIVE';
+
+export type PriorityLevel = 'NORMALE' | 'URGENTE' | 'TRES_URGENTE';
+
+export type ScopeType = 'OWN' | 'ASSIGNED' | 'UNIT' | 'UNIT_TREE' | 'ORGANIZATION';
+
+export type PermissionEffect = 'ALLOW' | 'DENY';
+
+export interface Permission {
+  code: string;
+  domain: string;
+  action: string;
+  description: string;
+}
+
+export interface UserPermission {
+  permissionCode: string;
+  effect: PermissionEffect;
+  scope: ScopeType;
+  grantedBy?: string;
+  reason?: string;
+}
+
+export interface Role {
+  id: string;
+  code: string;
+  label: string;
+  permissions: string[];
+}
+
+export interface OrganizationalUnit {
+  id: string;
+  code: string;
+  name: string;
+  type: 'DIRECTION' | 'DIVISION' | 'SECTION' | 'REGIE' | 'SECRETARIAT' | 'CENTRE';
+  parentId?: string;
+  headUserId?: string;
+  active: boolean;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  fullName: string;
+  roleCode: string;
+  unitId: string;
+  phone?: string;
+  active: boolean;
+  signatureUrl?: string;
+  hasActiveSignature?: boolean;
+  directPermissions: UserPermission[];
+}
+
+export interface CourierDocument {
+  id: string;
+  courierId: string;
+  title: string;
+  category: 'ORIGINAL' | 'PIECE_JOINTE' | 'REPONSE' | 'PROGRAMME_STAGE' | 'VERSION_SIGNEE' | 'PREUVE';
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  fileUrl: string;
+  version: number;
+  signedBy?: string;
+  signedAt?: string;
+  hash?: string;
+  uploadedAt: string;
+}
+
+// Instructions from the official "Fiche de Traitement" paper
+export type FicheInstructionCode = 
+  | 'MEN_PARLER'
+  | 'POUR_ELEMENT_REPONSE'
+  | 'DISPOSITION_A_PRENDRE'
+  | 'A_DIFFUSER'
+  | 'POUR_ATTRIBUTION'
+  | 'A_REMETTRE_A_L_INTERESSE'
+  | 'URGENT'
+  | 'POUR_INFORMATION'
+  | 'POUR_EXPLOITATION'
+  | 'A_SUIVRE'
+  | 'POUR_RENDRE_COMPTE'
+  | 'ME_RAPPELER'
+  | 'A_CLASSER'
+  | 'A_CORRIGER'
+  | 'ETUDE'
+  | 'SYNTHESE';
+
+export interface FicheInstruction {
+  code: FicheInstructionCode;
+  label: string;
+  category: 'PRIORITE' | 'TASK' | 'INFORMATION' | 'CLOSURE' | 'REMINDER';
+}
+
+export interface Decision {
+  id: string;
+  courierId: string;
+  reviewedBy: string; // User ID
+  reviewerRole: string; // e.g., Directrice, DFM/Adjoint
+  decisionType: 'APPROUVE' | 'REJETE' | 'IMPUTE' | 'VISER_SIGNER' | 'CORRECTION_REQUISE' | 'CLASSER_DIRECTEMENT';
+  instructions: FicheInstructionCode[];
+  assignedUnitIds: string[];
+  priority: PriorityLevel;
+  deadline?: string;
+  observationDfmAdjoint?: string;
+  observationDfm?: string;
+  rejectionReason?: string;
+  createdAt: string;
+}
+
+export interface Assignment {
+  id: string;
+  courierId: string;
+  decisionId: string;
+  unitId: string;
+  assignedUserId?: string;
+  isMainRecipient: boolean;
+  status: 'ASSIGNEE' | 'RECUE' | 'EN_COURS' | 'TERMINEE' | 'REJETEE_ERREUR';
+  assignedAt: string;
+  acknowledgedAt?: string;
+  acknowledgedBy?: string;
+  completedAt?: string;
+  rejectionReason?: string;
+  notes?: string;
+}
+
+export interface Courier {
+  id: string;
+  direction: DirectionType;
+  internalNumber: string; // e.g. "2026/000142/DFM-MTFPDS"
+  externalReference?: string; // Expéditeur ref e.g. "N° 104/MTFPDS-SG"
+  receptionDate: string; // YYYY-MM-DD
+  documentDate: string; // YYYY-MM-DD
+  sender: string;
+  recipientExternal?: string;
+  subject: string;
+  courierType: string; // e.g. "Demande de stage", "Note de service", "Facture", "Courrier général"
+  priority: PriorityLevel;
+  confidentiality: 'PUBLIC' | 'RESTREINT' | 'CONFIDENTIEL';
+  status: CourierStatus;
+  registeredBy: string; // User ID
+  originUnitId: string;
+  currentStep: string;
+  deadline?: string;
+  workflowId?: string;
+  workflowVersion?: number;
+  documents: CourierDocument[];
+  decisions: Decision[];
+  assignments: Assignment[];
+  linkedCourierId?: string; // e.g. Outgoing response linked to incoming mail
+  createdAt: string;
+  updatedAt: string;
+  closedAt?: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  action: string; // e.g. 'COURIER_REGISTERED', 'DECISION_MADE', 'DOCUMENT_SIGNED'
+  resourceType: string;
+  resourceId: string;
+  details: string;
+  timestamp: string;
+  ipAddress?: string;
+}

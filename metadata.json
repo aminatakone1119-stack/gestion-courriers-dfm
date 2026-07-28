@@ -1,0 +1,6 @@
+{
+  "name": "DFM Courrier",
+  "description": "Application web de gestion et de suivi des courriers de la DFM-MTFPDS",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
