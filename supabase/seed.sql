@@ -27,11 +27,13 @@ on conflict (id) do update set
   display_order = excluded.display_order;
 
 insert into public.roles (id, code, label, description) values
-  ('role-super-admin', 'SUPER_ADMIN', 'Administrateur Système', 'Accès total technique et fonctionnel'),
+  ('role-super-admin', 'SUPER_ADMIN', 'Super Administrateur', 'Accès total — création hors UI, max 2'),
+  ('role-admin-securite', 'ADMIN_SECURITE', 'Administrateur', 'Gestion des comptes (hors Super Admin)'),
   ('role-directrice', 'DIRECTRICE', 'Directrice de la DFM', 'Examen, décision, imputation, signature'),
   ('role-dfm-adjoint', 'DFM_ADJOINT', 'DFM / Adjoint', 'Examen et décision selon délégation'),
   ('role-secretaire', 'SECRETAIRE_COURRIER', 'Secrétaire / Service Courrier', 'Enregistrement et transmission'),
-  ('role-chef-unite', 'CHEF_UNITE', 'Chef de Division / Section', 'Traitement des affectations')
+  ('role-chef-unite', 'CHEF_UNITE', 'Chef de Division / Section', 'Traitement des affectations'),
+  ('role-agent-traitement', 'AGENT_TRAITEMENT', 'Agent de traitement', 'Traitement des affectations au sein de l’unité')
 on conflict (id) do update set label = excluded.label, description = excluded.description;
 
 insert into public.permissions (code, domain, action, description) values
@@ -39,6 +41,7 @@ insert into public.permissions (code, domain, action, description) values
   ('utilisateur.creer', 'utilisateur', 'creer', 'Créer un utilisateur'),
   ('utilisateur.modifier', 'utilisateur', 'modifier', 'Modifier un utilisateur'),
   ('utilisateur.desactiver', 'utilisateur', 'desactiver', 'Désactiver un utilisateur'),
+  ('utilisateur.reinitialiser_mdp', 'utilisateur', 'reinitialiser_mdp', 'Réinitialiser le mot de passe d’un autre utilisateur'),
   ('role.lire', 'role', 'lire', 'Consulter les rôles'),
   ('role.gerer', 'role', 'gerer', 'Gérer les rôles'),
   ('permission.attribuer', 'permission', 'attribuer', 'Attribuer permissions directes'),
@@ -82,12 +85,6 @@ on conflict (code) do update set description = excluded.description;
 insert into public.role_permissions (role_id, permission_code, default_scope)
 select 'role-directrice', code, 'ORGANIZATION'::public.scope_type
 from public.permissions
-where code in (
-  'courrier.examiner','courrier.decider','courrier.imputer','courrier.retourner_correction',
-  'courrier.definir_echeance','courrier.classer_directement','courrier.reouvrir',
-  'signature.gerer_propre','signature.appliquer','dashboard.organisation.lire','audit.lire',
-  'courrier.entrant.lire','courrier.sortant.lire'
-)
 on conflict do nothing;
 
 insert into public.role_permissions (role_id, permission_code, default_scope)
@@ -113,6 +110,26 @@ on conflict do nothing;
 
 insert into public.role_permissions (role_id, permission_code, default_scope)
 select 'role-chef-unite', code, 'UNIT'::public.scope_type
+from public.permissions
+where code in (
+  'courrier.entrant.lire','affectation.accuser_reception','affectation.prendre_en_charge',
+  'affectation.signaler_erreur','traitement.mettre_a_jour','traitement.ajouter_document',
+  'traitement.terminer','dashboard.unite.lire'
+)
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_code, default_scope)
+select 'role-admin-securite', code, 'ORGANIZATION'::public.scope_type
+from public.permissions
+where code in (
+  'utilisateur.lire','utilisateur.creer','utilisateur.modifier','utilisateur.desactiver',
+  'utilisateur.reinitialiser_mdp','role.lire','permission.attribuer','unite.lire',
+  'parametre.gerer','dashboard.organisation.lire','audit.lire'
+)
+on conflict do nothing;
+
+insert into public.role_permissions (role_id, permission_code, default_scope)
+select 'role-agent-traitement', code, 'UNIT'::public.scope_type
 from public.permissions
 where code in (
   'courrier.entrant.lire','affectation.accuser_reception','affectation.prendre_en_charge',

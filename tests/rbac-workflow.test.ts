@@ -38,8 +38,9 @@ describe('RBAC can()', () => {
     assert.equal(can(secretaire, 'courrier.examiner'), false);
   });
 
-  it('autorise la Directrice à décider', () => {
-    assert.equal(can(directrice, 'courrier.decider'), true);
+  it('autorise la Directrice comme Super Admin métier (utilisateur.creer)', () => {
+    assert.equal(can(directrice, 'utilisateur.creer'), true);
+    assert.equal(can(directrice, 'utilisateur.reinitialiser_mdp'), true);
   });
 
   it('refuse tout si profil inactif', () => {

@@ -18,21 +18,23 @@ export type PermissionDecision = {
 /** Catalogue rôles → permissions (source unique côté app, miroir seed SQL). */
 export const ROLE_PERMISSION_MAP: Record<string, string[]> = {
   SUPER_ADMIN: ['*'],
-  DIRECTRICE: [
-    'courrier.examiner',
-    'courrier.decider',
-    'courrier.imputer',
-    'courrier.retourner_correction',
-    'courrier.definir_echeance',
-    'courrier.classer_directement',
-    'courrier.reouvrir',
-    'signature.gerer_propre',
-    'signature.appliquer',
+  /**
+   * Directrice = mêmes droits applicatifs que Super Admin,
+   * sauf opérations sur les comptes SUPER_ADMIN (filtrés / bloqués côté actions).
+   */
+  DIRECTRICE: ['*'],
+  ADMIN_SECURITE: [
+    'utilisateur.lire',
+    'utilisateur.creer',
+    'utilisateur.modifier',
+    'utilisateur.desactiver',
+    'utilisateur.reinitialiser_mdp',
+    'role.lire',
+    'permission.attribuer',
+    'unite.lire',
+    'parametre.gerer',
     'dashboard.organisation.lire',
     'audit.lire',
-    'courrier.entrant.lire',
-    'courrier.sortant.lire',
-    'workflow.lire',
   ],
   DFM_ADJOINT: [
     'courrier.examiner',
@@ -59,6 +61,16 @@ export const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'dashboard.unite.lire',
   ],
   CHEF_UNITE: [
+    'courrier.entrant.lire',
+    'affectation.accuser_reception',
+    'affectation.prendre_en_charge',
+    'affectation.signaler_erreur',
+    'traitement.mettre_a_jour',
+    'traitement.ajouter_document',
+    'traitement.terminer',
+    'dashboard.unite.lire',
+  ],
+  AGENT_TRAITEMENT: [
     'courrier.entrant.lire',
     'affectation.accuser_reception',
     'affectation.prendre_en_charge',

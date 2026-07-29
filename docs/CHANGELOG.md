@@ -4,6 +4,20 @@ Toutes les modifications notables du projet sont consignées ici.
 
 Le format suit les catégories : Ajouté, Modifié, Corrigé, Sécurité et Documentation.
 
+## [0.5.2] — 2026-07-29
+
+### Ajouté
+
+- Administration réelle : liste / création / modification utilisateurs (Supabase Auth + profils).
+- Réinitialisation mot de passe (`utilisateur.reinitialiser_mdp`) pour Admin + Super Admin + Directrice.
+- Rôle `ADMIN_SECURITE` ; Super Admin **hors UI**, plafond **2**, script `yarn db:create-super-admin`.
+- Directrice : droits métier équivalents Super Admin ; comptes Super Admin **invisibles / non modifiables** hors Super Admin.
+
+### Sécurité
+
+- Trigger SQL `enforce_max_super_admins` ; refus d’attribuer `SUPER_ADMIN` via Server Actions.
+- Filtrage liste utilisateurs : Super Admin visibles uniquement par Super Admin.
+
 ## [0.5.1] — 2026-07-29
 
 ### Sécurité

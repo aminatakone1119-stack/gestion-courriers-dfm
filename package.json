@@ -11,6 +11,7 @@
     "db:apply": "node scripts/apply-migrations.mjs",
     "db:apply:api": "node scripts/apply-via-management-api.mjs",
     "db:seed-users": "node scripts/seed-demo-users.mjs",
+    "db:create-super-admin": "node scripts/create-super-admin.mjs",
     "db:probe": "node scripts/probe-tables.mjs",
     "health:supabase": "node -e \"fetch('http://localhost:3000/api/health/supabase').then(r=>r.json()).then(console.log).catch(e=>console.error(e))\"",
     "test": "node --experimental-strip-types --test tests/rbac-workflow.test.ts"
