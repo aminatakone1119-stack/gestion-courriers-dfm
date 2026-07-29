@@ -1,128 +1,111 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { TableSkeleton } from '@/components/ui/Skeleton';
 import { DfmStore } from '@/lib/mock-store';
-import { INITIAL_ROLES } from '@/lib/constants';
-import { AuditLogEntry, ScopeType, UserPermission, UserProfile, OrganizationalUnit } from '@/lib/types';
+import { roleLabel } from '@/lib/role-labels';
+import { ScopeType, UserPermission, UserProfile, OrganizationalUnit } from '@/lib/types';
 import {
   ShieldAlert,
-  UserCheck,
   Plus,
   Trash2,
-  ListFilter,
-  Eye,
-  Lock,
-  Unlock,
-  KeyRound,
-  History,
   UserPlus,
   X,
   Edit,
   AlertCircle,
   Save,
   CheckCircle,
-  XCircle
+  XCircle,
+  Building2,
+  Mail,
+  Phone,
+  Search,
+  Sliders,
+  ShieldCheck,
+  User
 } from 'lucide-react';
 
 export default function AdministrationPage() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [units, setUnits] = useState<OrganizationalUnit[]>([]);
-  const [selectedUserId, setSelectedUserId] = useState<string>('user-directrice');
-  const [directPermissions, setDirectPermissions] = useState<UserPermission[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [roleFilter, setRoleFilter] = useState('ALL');
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     const timer = setTimeout(() => {
       const active = DfmStore.getCurrentUser();
       setCurrentUser(active);
-      const allUsers = DfmStore.getUsers();
-      setUsers(allUsers);
+      setUsers(DfmStore.getUsers());
       setUnits(DfmStore.getUnits());
-      if (allUsers.length > 0) setSelectedUserId(allUsers[0].id);
-      setAuditLogs(DfmStore.getAuditLogs());
     }, 0);
     return () => clearTimeout(timer);
   }, []);
 
   const activeUser = currentUser || DfmStore.getInitialUser();
 
-  // User Form Modal state
+  // User Form & Permissions Modal state
   const [showUserModal, setShowUserModal] = useState(false);
+  const [activeModalTab, setActiveModalTab] = useState<'INFO' | 'PERMISSIONS'>('INFO');
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
+  
+  // User Form fields
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [title, setTitle] = useState('');
   const [roleCode, setRoleCode] = useState('CHEF_UNITE');
   const [unitId, setUnitId] = useState('DIV_FINANCES');
   const [userFormError, setUserFormError] = useState<string | null>(null);
 
-  // Permission Grant Form state
+  // Permission Grant Form state (Inside Modal)
+  const [directPermissions, setDirectPermissions] = useState<UserPermission[]>([]);
   const [permCode, setPermCode] = useState('courrier.entrant.exporter');
   const [effect, setEffect] = useState<'ALLOW' | 'DENY'>('ALLOW');
   const [scope, setScope] = useState<ScopeType>('ORGANIZATION');
   const [reason, setReason] = useState('Délégation exceptionnelle temporaire');
 
-  const refreshPermissions = (uId: string) => {
-    setSelectedUserId(uId);
-    setDirectPermissions(DfmStore.getDirectPermissions(uId));
-  };
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const active = DfmStore.getCurrentUser();
-      setCurrentUser(active);
-      setAuditLogs(DfmStore.getAuditLogs());
-      setUsers(DfmStore.getUsers());
-      setUnits(DfmStore.getUnits());
-      setDirectPermissions(DfmStore.getDirectPermissions(selectedUserId));
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [selectedUserId]);
-
-  // Open User Modal
   const handleOpenUserModal = (userToEdit?: UserProfile) => {
     setUserFormError(null);
+    setActiveModalTab('INFO');
+
     if (userToEdit) {
       setEditingUser(userToEdit);
       setFullName(userToEdit.fullName);
       setEmail(userToEdit.email);
-      setPhone(userToEdit.phone || '+223 20 22 45 00');
+      setPhone(userToEdit.phone || '+223 76 00 11 22');
+      setTitle(userToEdit.title || '');
       setRoleCode(userToEdit.roleCode);
       setUnitId(userToEdit.unitId);
+      setDirectPermissions(DfmStore.getDirectPermissions(userToEdit.id));
     } else {
       setEditingUser(null);
       setFullName('');
       setEmail('');
-      setPhone('+223 ');
+      setPhone('+223 76 00 11 22');
+      setTitle('');
       setRoleCode('CHEF_UNITE');
       setUnitId('DIV_FINANCES');
+      setDirectPermissions([]);
     }
     setShowUserModal(true);
   };
 
-  // Save User
   const handleSaveUser = (e: React.FormEvent) => {
     e.preventDefault();
     setUserFormError(null);
 
-    // Regex Validation: Name
     if (fullName.trim().length < 3) {
       setUserFormError('Le nom complet doit comporter au moins 3 caractères.');
       return;
     }
 
-    // Regex Validation: Email
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email.trim())) {
-      setUserFormError('Adresse email invalide (ex: nom.prenom@mtfpds.gov.ml).');
-      return;
-    }
-
-    // Regex Validation: Phone (+223 XX XX XX XX or 8 digits)
-    const phoneRegex = /^\+223\s?[0-9]{2}\s?[0-9]{2}\s?[0-9]{2}\s?[0-9]{2}$/;
-    if (phone.trim() && !phoneRegex.test(phone.trim())) {
-      setUserFormError('Numéro de téléphone Mali invalide. Format attendu: +223 20 22 45 10');
+      setUserFormError('Adresse email invalide.');
       return;
     }
 
@@ -131,6 +114,7 @@ export default function AdministrationPage() {
       fullName: fullName.trim(),
       email: email.trim(),
       phone: phone.trim(),
+      title: title.trim() || undefined,
       roleCode: roleCode as any,
       unitId,
       active: editingUser ? editingUser.active : true,
@@ -141,21 +125,19 @@ export default function AdministrationPage() {
 
     DfmStore.saveUser(newUser);
     setUsers(DfmStore.getUsers());
-    setAuditLogs(DfmStore.getAuditLogs());
     setShowUserModal(false);
   };
 
   const handleToggleUserActive = (uId: string) => {
     DfmStore.toggleUserActive(uId);
     setUsers(DfmStore.getUsers());
-    setAuditLogs(DfmStore.getAuditLogs());
   };
 
   const handleAddPermission = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!permCode) return;
+    if (!editingUser || !permCode) return;
 
-    DfmStore.addDirectPermission(selectedUserId, {
+    DfmStore.addDirectPermission(editingUser.id, {
       permissionCode: permCode,
       effect,
       scope,
@@ -163,376 +145,452 @@ export default function AdministrationPage() {
       grantedBy: activeUser.fullName,
     });
 
-    refreshPermissions(selectedUserId);
-    setAuditLogs(DfmStore.getAuditLogs());
+    setDirectPermissions(DfmStore.getDirectPermissions(editingUser.id));
+    setUsers(DfmStore.getUsers());
   };
 
   const handleRemovePermission = (code: string) => {
-    DfmStore.removeDirectPermission(selectedUserId, code);
-    refreshPermissions(selectedUserId);
-    setAuditLogs(DfmStore.getAuditLogs());
+    if (!editingUser) return;
+    DfmStore.removeDirectPermission(editingUser.id, code);
+    setDirectPermissions(DfmStore.getDirectPermissions(editingUser.id));
+    setUsers(DfmStore.getUsers());
   };
 
-  const selectedUserObj = users.find(u => u.id === selectedUserId) || users[0];
+  const filteredUsers = users.filter((u) => {
+    const matchesSearch =
+      u.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      u.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      u.unitId.toLowerCase().includes(searchTerm.toLowerCase());
+
+    const matchesRole = roleFilter === 'ALL' || u.roleCode === roleFilter;
+
+    return matchesSearch && matchesRole;
+  });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto pb-12 animate-fade-in font-sans">
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-slate-200/90 shadow-2xs">
         <div>
-          <div className="flex items-center space-x-2 text-[#EC4887] text-xs font-semibold">
-            <ShieldAlert className="w-4 h-4 text-[#6971B0]" />
-            <span>Sécurité & Contrôle d&apos;Accès Matrice RBAC</span>
+          <div className="flex items-center space-x-2 text-[rgb(79,70,229)] text-xs font-semibold">
+            <ShieldAlert className="w-4 h-4 text-[rgb(79,70,229)]" />
+            <span>Gestion des Utilisateurs & Habilitations</span>
           </div>
-          <h1 className="text-xl font-bold text-[#2F3A4C] tracking-tight mt-1">
-            Gestion des Agents & Permissions Directes
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight mt-1">
+            Répertoire des Agents & Comptes ({users.length})
           </h1>
-          <p className="text-slate-500 text-xs mt-0.5">
-            Création de comptes, affectation d&apos;unités, dérogations ALLOW/DENY et journal d&apos;audit immuable.
+          <p className="text-slate-500 text-xs mt-0.5 font-normal">
+            Création de comptes, affectation des rôles et dérogations de permissions.
           </p>
         </div>
 
         <button
           onClick={() => handleOpenUserModal()}
-          className="px-4 py-2 bg-[#EC4887] hover:bg-pink-600 text-white font-semibold text-xs rounded-xl shadow-md transition-all flex items-center space-x-2 shrink-0"
+          className="px-4 py-2.5 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white font-bold text-xs rounded-xl shadow-2xs transition-all flex items-center space-x-2 shrink-0 cursor-pointer"
         >
           <UserPlus className="w-4 h-4" />
-          <span>Nouveau Compte Agent</span>
+          <span>+ Nouveau Compte Utilisateur</span>
         </button>
       </div>
 
-      {/* Main Split: User Picker & Direct Permissions Manager */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* User Selection List (4 cols) */}
-        <div className="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase text-slate-400 tracking-wider">Agents DFM ({users.length})</h3>
-          </div>
-          <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
-            {users.map((user) => {
-              const isSelected = user.id === selectedUserId;
-              return (
-                <div
-                  key={user.id}
-                  className={`w-full p-3 rounded-xl border text-xs transition-all flex items-center justify-between ${
-                    isSelected
-                      ? 'bg-gradient-to-r from-[#2F3A4C] to-[#6971B0] text-white border-[#2F3A4C] shadow-md font-semibold'
-                      : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
-                  }`}
-                >
-                  <button
-                    onClick={() => refreshPermissions(user.id)}
-                    className="text-left flex-1"
-                  >
-                    <p className="font-bold flex items-center space-x-1.5">
-                      <span>{user.fullName}</span>
-                      {!user.active && (
-                        <span className="text-[9px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded font-bold">Inactif</span>
-                      )}
-                    </p>
-                    <p className={`text-[10px] ${isSelected ? 'text-pink-200' : 'text-slate-500'}`}>{user.roleCode} - {user.unitId}</p>
-                  </button>
-
-                  <div className="flex items-center space-x-1 ml-2">
-                    <button
-                      onClick={() => handleOpenUserModal(user)}
-                      className={`p-1 transition-colors ${isSelected ? 'text-pink-200 hover:text-white' : 'text-slate-400 hover:text-[#6971B0]'}`}
-                      title="Modifier le compte"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => handleToggleUserActive(user.id)}
-                      className={`p-1 transition-colors ${
-                        user.active
-                          ? isSelected ? 'text-emerald-300' : 'text-emerald-600'
-                          : isSelected ? 'text-red-300' : 'text-red-500'
-                      }`}
-                      title={user.active ? 'Désactiver le compte' : 'Activer le compte'}
-                    >
-                      {user.active ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+      {/* Search and Filter Bar */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
+        <div className="relative w-full sm:w-80">
+          <Search className="absolute left-3.5 top-2.5 w-4 h-4 text-slate-400" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Rechercher un utilisateur (Nom, email, unité)..."
+            className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[rgb(79,70,229)]"
+          />
         </div>
 
-        {/* Permissions Form & Active Overrides (8 cols) */}
-        <div className="lg:col-span-8 space-y-6">
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-2xs space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <span className="text-[10px] text-slate-400 font-bold uppercase">Matrice RBAC - Dérogations de</span>
-                <h2 className="text-sm font-bold text-[#2F3A4C]">{selectedUserObj?.fullName}</h2>
-              </div>
-              <span className="text-xs font-mono font-bold bg-[#F6E6EF] text-[#EC4887] px-2.5 py-1 rounded-lg">
-                Rôle: {selectedUserObj?.roleCode} ({selectedUserObj?.unitId})
-              </span>
-            </div>
-
-            {/* Grant/Deny Form */}
-            <form onSubmit={handleAddPermission} className="bg-[#F6E6EF]/30 p-4 rounded-xl border border-[#EC4887]/20 space-y-3 text-xs">
-              <span className="font-bold text-[#2F3A4C] block">Accorder ou Refuser une Permission Spécifique</span>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="font-medium text-slate-700 block mb-1">Code Permission</label>
-                  <select
-                    value={permCode}
-                    onChange={(e) => setPermCode(e.target.value)}
-                    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs"
-                  >
-                    <option value="courrier.entrant.exporter">courrier.entrant.exporter</option>
-                    <option value="courrier.examiner">courrier.examiner</option>
-                    <option value="courrier.reouvrir">courrier.reouvrir</option>
-                    <option value="signature.appliquer">signature.appliquer</option>
-                    <option value="audit.exporter">audit.exporter</option>
-                    <option value="courrier.sortant.expedier">courrier.sortant.expedier</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-medium text-slate-700 block mb-1">Effet (Allow / Deny)</label>
-                  <select
-                    value={effect}
-                    onChange={(e) => setEffect(e.target.value as any)}
-                    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs font-bold"
-                  >
-                    <option value="ALLOW">ALLOW (Accorder explicitement)</option>
-                    <option value="DENY">DENY (Interdire formellement)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-medium text-slate-700 block mb-1">Périmètre (Scope)</label>
-                  <select
-                    value={scope}
-                    onChange={(e) => setScope(e.target.value as ScopeType)}
-                    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs"
-                  >
-                    <option value="ORGANIZATION">ORGANIZATION (Toute la DFM)</option>
-                    <option value="UNIT">UNIT (Son unité principale)</option>
-                    <option value="ASSIGNED">ASSIGNED (Dossiers assignés uniquement)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-medium text-slate-700 block mb-1">Motif justificatif</label>
-                  <input
-                    type="text"
-                    required
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#6971B0] hover:bg-indigo-700 text-white font-bold rounded-xl shadow-xs transition-colors flex items-center space-x-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Enregistrer la Dérogation</span>
-                </button>
-              </div>
-            </form>
-
-            {/* List of Direct Overrides */}
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-[#2F3A4C] block">Dérogations Directes Actives</span>
-              {directPermissions.length === 0 ? (
-                <p className="text-slate-400 text-xs italic bg-slate-50 p-3 rounded-lg border">
-                  Aucune permission directe attribuée. Cet agent possède exactement les droits de son rôle ({selectedUserObj?.roleCode}).
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {directPermissions.map((p) => (
-                    <div
-                      key={p.permissionCode}
-                      className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs"
-                    >
-                      <div className="space-y-0.5">
-                        <div className="flex items-center space-x-2">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              p.effect === 'DENY' ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'
-                            }`}
-                          >
-                            {p.effect}
-                          </span>
-                          <span className="font-mono font-bold text-[#2F3A4C]">{p.permissionCode}</span>
-                          <span className="text-[10px] text-slate-500 font-medium">Scope: {p.scope}</span>
-                        </div>
-                        {p.reason && <p className="text-[11px] text-slate-500 italic">Motif: {p.reason}</p>}
-                      </div>
-
-                      <button
-                        onClick={() => handleRemovePermission(p.permissionCode)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 transition-colors"
-                        title="Révoquer la dérogation"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+        <div className="flex items-center space-x-2 w-full sm:w-auto">
+          <Sliders className="w-4 h-4 text-slate-400 shrink-0" />
+          <span className="text-xs text-slate-500 font-semibold shrink-0">Filtrer par rôle :</span>
+          <select
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 font-semibold outline-none focus:border-[rgb(79,70,229)]"
+          >
+            <option value="ALL">Tous les Rôles ({users.length})</option>
+            <option value="SUPER_ADMIN">Super Administrateur</option>
+            <option value="DIRECTRICE">Directrice DFM</option>
+            <option value="DFM_ADJOINT">DFM Adjoint</option>
+            <option value="SECRETAIRE_COURRIER">Secrétaire Courrier</option>
+            <option value="CHEF_UNITE">Chef de Division / Unité</option>
+            <option value="AGENT_TRAITEMENT">Agent de Traitement</option>
+          </select>
         </div>
       </div>
 
-      {/* Modal: Create/Edit User Account */}
-      {showUserModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 space-y-5">
+      {/* FULL-WIDTH RESPONSIVE HORIZONTAL TABLE WITHOUT OVERFLOW */}
+      {!mounted || users.length === 0 ? (
+        <TableSkeleton rows={5} />
+      ) : (
+        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden">
+          <table className="w-full text-left border-collapse text-xs table-fixed">
+          <thead>
+            <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              <th className="py-3.5 px-5 w-[34%]">Agent & Contact</th>
+              <th className="py-3.5 px-4 w-[18%]">Unité Administrative</th>
+              <th className="py-3.5 px-4 w-[22%]">Rôle Systémique</th>
+              <th className="py-3.5 px-4 w-[15%]">Téléphone</th>
+              <th className="py-3.5 px-3 text-center w-[6%]">Statut</th>
+              <th className="py-3.5 px-4 text-right w-[5%]">Edit</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 font-medium">
+            {filteredUsers.map((user) => (
+              <tr
+                key={user.id}
+                className={`hover:bg-slate-50/80 transition-colors ${
+                  !user.active ? 'bg-red-50/20' : ''
+                }`}
+              >
+                {/* Agent & Email */}
+                <td className="py-3.5 px-5 min-w-0">
+                  <div className="flex items-center space-x-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 text-[rgb(79,70,229)] flex items-center justify-center font-extrabold text-xs shrink-0">
+                      {user.avatarUrl ? (
+                        <img src={user.avatarUrl} alt="" className="w-full h-full object-cover rounded-xl" />
+                      ) : (
+                        user.fullName.charAt(0)
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <span className="font-bold text-slate-900 block truncate" title={user.fullName}>
+                        {user.fullName}
+                      </span>
+                      <span className="text-[11px] text-slate-500 block truncate font-normal">
+                        {user.email}
+                      </span>
+                    </div>
+                  </div>
+                </td>
+
+                {/* Unit */}
+                <td className="py-3.5 px-4 min-w-0">
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-200/60 truncate max-w-full">
+                    <Building2 className="w-3 h-3 mr-1 text-slate-400 shrink-0" />
+                    <span className="truncate">{user.unitId}</span>
+                  </span>
+                </td>
+
+                {/* Role Label */}
+                <td className="py-3.5 px-4 min-w-0">
+                  <span className="font-bold text-[rgb(79,70,229)] bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-100 inline-block text-[11px] truncate max-w-full">
+                    {user.title || roleLabel(user.roleCode)}
+                  </span>
+                </td>
+
+                {/* Phone */}
+                <td className="py-3.5 px-4 text-slate-600 font-mono text-[11px] truncate">
+                  {user.phone || '+223 76 00 11 22'}
+                </td>
+
+                {/* Status Toggle */}
+                <td className="py-3.5 px-3 text-center shrink-0">
+                  <button
+                    onClick={() => handleToggleUserActive(user.id)}
+                    className={`inline-flex items-center space-x-1 px-2 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                      user.active
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-red-50 text-red-700 border border-red-200 hover:bg-red-100'
+                    }`}
+                    title={user.active ? 'Désactiver le compte' : 'Activer le compte'}
+                  >
+                    {user.active ? <CheckCircle className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
+                  </button>
+                </td>
+
+                {/* Clean Icon-Only Action Button with Tooltip */}
+                <td className="py-3.5 px-4 text-right shrink-0">
+                  <button
+                    onClick={() => handleOpenUserModal(user)}
+                    className="p-2 bg-indigo-50 hover:bg-[rgb(79,70,229)] text-[rgb(79,70,229)] hover:text-white rounded-xl border border-indigo-100 shadow-2xs transition-all cursor-pointer inline-flex items-center justify-center"
+                    title="Modifier l'utilisateur & permissions"
+                  >
+                    <Edit className="w-4 h-4" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      )}
+
+      {/* REACT PORTAL FULL-SCREEN MODAL (Attached to document.body, z-[9999]) */}
+      {showUserModal && mounted && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in font-sans">
+          <div className="bg-white rounded-3xl max-w-2xl w-full border border-slate-200 shadow-2xl p-6 sm:p-7 space-y-5 max-h-[90vh] overflow-y-auto">
+            {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h2 className="text-sm font-bold text-[#2F3A4C] flex items-center space-x-2">
-                <UserPlus className="w-4 h-4 text-[#EC4887]" />
-                <span>{editingUser ? 'Modifier le Compte Agent' : 'Créer un Compte Agent DFM'}</span>
-              </h2>
-              <button onClick={() => setShowUserModal(false)} className="p-1 text-slate-400 hover:text-slate-600">
-                <X className="w-4 h-4" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900 flex items-center space-x-2">
+                  <UserPlus className="w-5 h-5 text-[rgb(79,70,229)]" />
+                  <span>{editingUser ? `Modifier le Compte : ${editingUser.fullName}` : 'Créer un Compte Utilisateur'}</span>
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">Mettez à jour les coordonnées administratives et les permissions spécifiques.</p>
+              </div>
+              <button
+                onClick={() => setShowUserModal(false)}
+                className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* Modal Tabs if Editing */}
+            {editingUser && (
+              <div className="flex items-center space-x-2 border-b border-slate-200 pb-2 text-xs font-bold">
+                <button
+                  onClick={() => setActiveModalTab('INFO')}
+                  className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
+                    activeModalTab === 'INFO'
+                      ? 'bg-[rgb(79,70,229)] text-white shadow-2xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  Informations Compte
+                </button>
+                <button
+                  onClick={() => setActiveModalTab('PERMISSIONS')}
+                  className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
+                    activeModalTab === 'PERMISSIONS'
+                      ? 'bg-[rgb(79,70,229)] text-white shadow-2xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  Permissions & Dérogations ({directPermissions.length})
+                </button>
+              </div>
+            )}
+
             {userFormError && (
-              <div className="p-3 bg-red-50 text-red-700 text-xs rounded-xl border border-red-200 flex items-start space-x-2">
+              <div className="p-3.5 bg-red-50 text-red-700 text-xs rounded-2xl border border-red-200 flex items-start space-x-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{userFormError}</span>
               </div>
             )}
 
-            <form onSubmit={handleSaveUser} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-semibold text-[#2F3A4C] mb-1">Nom Complet de l&apos;Agent</label>
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="ex: M. Souleymane DIARRA"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
+            {/* TAB 1: User Profile Info Form */}
+            {activeModalTab === 'INFO' && (
+              <form onSubmit={handleSaveUser} className="space-y-4 text-xs">
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Email Institutionnel</label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="agent@mtfpds.gov.ml"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Téléphone (Format: +223 ...)</label>
+                  <label className="block font-bold text-slate-800 mb-1">Nom Complet de l&apos;Utilisateur *</label>
                   <input
                     type="text"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+223 20 22 45 10"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="ex: M. Souleymane DIARRA"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)] font-medium"
                   />
                 </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Rôle Métier (RBAC)</label>
-                  <select
-                    value={roleCode}
-                    onChange={(e) => setRoleCode(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
-                  >
-                    {INITIAL_ROLES.map((r) => (
-                      <option key={r.code} value={r.code}>{r.label} ({r.code})</option>
-                    ))}
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">Email Officiel *</label>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="agent@mtfpds.gov.ml"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)] font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">Numéro de Téléphone</label>
+                    <input
+                      type="text"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+223 76 00 11 22"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)] font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">Rôle d&apos;Accès Systémique</label>
+                    <select
+                      value={roleCode}
+                      onChange={(e) => setRoleCode(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)] font-medium"
+                    >
+                      <option value="SUPER_ADMIN">Super Administrateur</option>
+                      <option value="DIRECTRICE">Directrice DFM</option>
+                      <option value="DFM_ADJOINT">DFM Adjoint</option>
+                      <option value="SECRETAIRE_COURRIER">Secrétaire du Registre</option>
+                      <option value="CHEF_UNITE">Chef de Division / Unité</option>
+                      <option value="AGENT_TRAITEMENT">Agent de Traitement</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">Unité de Rattachement</label>
+                    <select
+                      value={unitId}
+                      onChange={(e) => setUnitId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)] font-medium"
+                    >
+                      {units.map((u) => (
+                        <option key={u.id} value={u.id}>{u.code} - {u.name}</option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Unité d&apos;Affectation</label>
-                  <select
-                    value={unitId}
-                    onChange={(e) => setUnitId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                  <label className="block font-bold text-slate-800 mb-1">Titre / Fonction Officielle (Optionnel)</label>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="ex: Chef de la Division Finances"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowUserModal(false)}
+                    className="px-4 py-2.5 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold"
                   >
-                    {units.map((u) => (
-                      <option key={u.id} value={u.id}>{u.code} - {u.name}</option>
-                    ))}
-                  </select>
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white font-bold rounded-xl shadow-2xs transition-all flex items-center space-x-1.5 cursor-pointer"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>Enregistrer l&apos;Utilisateur</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* TAB 2: Direct Permissions & Override Manager */}
+            {activeModalTab === 'PERMISSIONS' && editingUser && (
+              <div className="space-y-5 text-xs">
+                {/* Form to Grant / Deny Override */}
+                <form onSubmit={handleAddPermission} className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3">
+                  <span className="font-bold text-slate-900 block">Ajouter une Dérogation Directe (ALLOW / DENY)</span>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">Code Permission</label>
+                      <select
+                        value={permCode}
+                        onChange={(e) => setPermCode(e.target.value)}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs"
+                      >
+                        <option value="courrier.entrant.exporter">courrier.entrant.exporter</option>
+                        <option value="courrier.examiner">courrier.examiner</option>
+                        <option value="courrier.reouvrir">courrier.reouvrir</option>
+                        <option value="signature.appliquer">signature.appliquer</option>
+                        <option value="audit.exporter">audit.exporter</option>
+                        <option value="courrier.sortant.expedier">courrier.sortant.expedier</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="font-semibold text-slate-700 block mb-1">Effet (ALLOW / DENY)</label>
+                      <select
+                        value={effect}
+                        onChange={(e) => setEffect(e.target.value as any)}
+                        className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs font-bold"
+                      >
+                        <option value="ALLOW">ALLOW (Accorder)</option>
+                        <option value="DENY">DENY (Interdire)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">Motif de la Dérogation</label>
+                    <input
+                      type="text"
+                      required
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                      placeholder="Justification administrative..."
+                      className="w-full p-2 bg-white border border-slate-200 rounded-xl text-xs"
+                    />
+                  </div>
+
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="submit"
+                      className="px-4 py-2 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white font-bold rounded-xl text-xs shadow-2xs transition-all flex items-center space-x-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Attribuer la Dérogation</span>
+                    </button>
+                  </div>
+                </form>
+
+                {/* List of active direct permissions */}
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold text-slate-800">Permissions Directes Appliquées ({directPermissions.length})</h3>
+                  {directPermissions.length === 0 ? (
+                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 text-slate-400 text-xs text-center font-normal">
+                      Aucune dérogation spécifique sur ce compte. Les règles par défaut du rôle s&apos;appliquent.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {directPermissions.map((perm) => (
+                        <div
+                          key={perm.permissionCode}
+                          className="p-3 bg-white rounded-2xl border border-slate-200 flex items-center justify-between text-xs shadow-2xs"
+                        >
+                          <div className="space-y-0.5 min-w-0 pr-2">
+                            <div className="flex items-center space-x-2">
+                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                perm.effect === 'ALLOW' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'
+                              }`}>
+                                {perm.effect}
+                              </span>
+                              <span className="font-mono font-bold text-slate-900 truncate">{perm.permissionCode}</span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 italic truncate">&quot;{perm.reason}&quot; par {perm.grantedBy}</p>
+                          </div>
+
+                          <button
+                            onClick={() => handleRemovePermission(perm.permissionCode)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors shrink-0"
+                            title="Révoquer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setShowUserModal(false)}
+                    className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs cursor-pointer"
+                  >
+                    Fermer
+                  </button>
                 </div>
               </div>
-
-              <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowUserModal(false)}
-                  className="px-4 py-2 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-[#EC4887] hover:bg-pink-600 text-white font-semibold rounded-xl shadow-md transition-all flex items-center space-x-1.5"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>Enregistrer le Compte</span>
-                </button>
-              </div>
-            </form>
+            )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
-
-      {/* Audit Log Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <div className="flex items-center space-x-2">
-            <History className="w-5 h-5 text-[#EC4887]" />
-            <h2 className="text-sm font-bold text-[#2F3A4C]">Journal d&apos;Audit Immuable de l&apos;Application</h2>
-          </div>
-          <span className="text-xs text-slate-500 font-mono">{auditLogs.length} événements enregistrés</span>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 uppercase font-semibold text-[10px] tracking-wider border-b border-slate-100">
-              <tr>
-                <th className="p-3">Horodatage</th>
-                <th className="p-3">Acteur</th>
-                <th className="p-3">Action</th>
-                <th className="p-3">Cible</th>
-                <th className="p-3">Détails de l&apos;opération</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 font-medium">
-              {auditLogs.map((log) => (
-                <tr key={log.id} className="hover:bg-slate-50">
-                  <td className="p-3 font-mono text-slate-500 whitespace-nowrap">{log.timestamp.replace('T', ' ').substring(0, 19)}</td>
-                  <td className="p-3 text-[#2F3A4C] font-bold">{log.actorName}</td>
-                  <td className="p-3">
-                    <span className="font-mono text-[10px] bg-slate-100 text-slate-800 px-2 py-0.5 rounded border border-slate-200">
-                      {log.action}
-                    </span>
-                  </td>
-                  <td className="p-3 text-slate-600 font-mono text-[11px]">{log.resourceType}:{log.resourceId}</td>
-                  <td className="p-3 text-slate-700">{log.details}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 }

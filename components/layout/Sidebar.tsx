@@ -241,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Desktop Sidebar (Compact width w-60) */}
       <aside
         className={`hidden md:block h-screen sticky top-0 shrink-0 transition-all duration-300 z-30 ${
-          collapsed ? 'w-[90px]' : 'w-60'
+          collapsed ? 'w-[110px]' : 'w-60'
         }`}
       >
         {sidebarContent}
