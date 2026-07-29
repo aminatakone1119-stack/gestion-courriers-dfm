@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 
@@ -8,13 +9,23 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
+const AUTH_ROUTES = ['/connexion', '/login'];
+
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
+  const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const isAuthRoute = AUTH_ROUTES.some(
+    (route) => pathname === route || pathname?.startsWith(`${route}/`)
+  );
+
+  if (isAuthRoute) {
+    return <>{children}</>;
+  }
+
   return (
-    <div className="flex h-screen bg-[#f8f9fa] overflow-hidden">
-      {/* Persistent Responsive Sidebar */}
+    <div className="flex h-screen bg-background overflow-hidden">
       <Sidebar
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed(!collapsed)}
@@ -22,16 +33,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         onCloseMobile={() => setMobileOpen(false)}
       />
 
-      {/* Main Container */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Full-width Header */}
         <Header onOpenMobileMenu={() => setMobileOpen(true)} />
 
-        {/* Dynamic Main Workspace View */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 animate-fade-in">
-          <div className="max-w-7xl mx-auto space-y-6">
-            {children}
-          </div>
+          <div className="max-w-7xl mx-auto space-y-6">{children}</div>
         </main>
       </div>
     </div>

@@ -1,0 +1,60 @@
+'use server';
+
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { redirect } from 'next/navigation';
+
+export type AuthActionState = {
+  error?: string;
+};
+
+function safeNextPath(raw: FormDataEntryValue | null): string {
+  const value = String(raw ?? '/').trim() || '/';
+  if (!value.startsWith('/') || value.startsWith('//')) return '/';
+  return value;
+}
+
+export async function signInWithPassword(
+  _prev: AuthActionState,
+  formData: FormData
+): Promise<AuthActionState> {
+  const email = String(formData.get('email') ?? '').trim().toLowerCase();
+  const password = String(formData.get('password') ?? '');
+  const next = safeNextPath(formData.get('next'));
+
+  if (!email || !password) {
+    return { error: 'Veuillez renseigner votre email et votre mot de passe.' };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return { error: 'Service d’authentification indisponible. Réessayez plus tard.' };
+  }
+
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+
+  if (error || !data.session) {
+    return { error: 'Email ou mot de passe incorrect.' };
+  }
+
+  // Vérifie que le profil métier existe et est actif
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('id, active')
+    .eq('id', data.user.id)
+    .maybeSingle();
+
+  if (!profile || profile.active === false) {
+    await supabase.auth.signOut();
+    return { error: 'Compte non autorisé ou inactif. Contactez l’administrateur.' };
+  }
+
+  redirect(next);
+}
+
+export async function signOut(): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+  if (supabase) {
+    await supabase.auth.signOut();
+  }
+  redirect('/login');
+}

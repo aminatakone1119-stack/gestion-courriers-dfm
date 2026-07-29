@@ -1,0 +1,618 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { assertCan } from '@/lib/authorization/can';
+import type { Database } from '@/lib/supabase/database.types';
+import type { Assignment, Courier, CourierDocument, UserProfile } from '@/lib/types';
+import type {
+  CourierRepository,
+  RecordDecisionInput,
+  RegisterIncomingInput,
+  RegisterOutgoingInput,
+  UpdateOutgoingInput,
+} from '@/core/application/ports';
+
+type Client = SupabaseClient<Database>;
+type CourierRow = Database['public']['Tables']['couriers']['Row'];
+type DocumentRow = Database['public']['Tables']['courier_documents']['Row'];
+
+export type AttachDocumentInput = {
+  title: string;
+  category: CourierDocument['category'];
+  fileName: string;
+  fileSize: number;
+  mimeType: string;
+  storagePath: string;
+};
+
+/**
+ * Repository Supabase — lecture/écriture PostgreSQL + Storage.
+ */
+export class SupabaseCourierRepository implements CourierRepository {
+  constructor(private readonly client: Client) {}
+
+  async listCouriers(): Promise<Courier[]> {
+    return this.listIncomingCouriers();
+  }
+
+  async listIncomingCouriers(): Promise<Courier[]> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any)
+      .from('couriers')
+      .select('*, courier_documents(*)')
+      .eq('direction', 'ENTRANT')
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    return Promise.all(
+      ((data ?? []) as Array<CourierRow & { courier_documents?: DocumentRow[] }>).map((row) =>
+        this.mapCourierWithDocs(row)
+      )
+    );
+  }
+
+  async getCourierById(id: string): Promise<Courier | null> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any)
+      .from('couriers')
+      .select('*, courier_documents(*)')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (error) throw error;
+    return data
+      ? this.mapCourierWithDocs(data as CourierRow & { courier_documents?: DocumentRow[] })
+      : null;
+  }
+
+  async listCourierTypeNames(): Promise<string[]> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any)
+      .from('courier_types')
+      .select('name')
+      .eq('active', true)
+      .order('name');
+
+    if (error) throw error;
+    const names = (data ?? []).map((r: { name: string }) => r.name).filter(Boolean);
+    return names.length > 0
+      ? names
+      : ['Courrier général', 'Demande de stage', 'Note de service', 'Facture'];
+  }
+
+  /** Aperçu non consommateur de la séquence (lecture next_number). */
+  async peekNextInternalNumber(sequenceKey = 'ENTRANT'): Promise<string> {
+    const year = new Date().getFullYear();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any)
+      .from('numbering_sequences')
+      .select('next_number, pad_length, suffix')
+      .eq('sequence_key', sequenceKey)
+      .eq('year', year)
+      .maybeSingle();
+
+    if (error) throw error;
+
+    const next = data?.next_number ?? 1;
+    const pad = data?.pad_length ?? 6;
+    const suffix = data?.suffix ?? 'DFM-MTFPDS';
+    return `${year}/${String(next).padStart(pad, '0')}/${suffix}`;
+  }
+
+  async findPotentialDuplicate(
+    sender: string,
+    externalReference?: string,
+    subject?: string
+  ): Promise<Courier | null> {
+    if (sender.trim().length < 3) return null;
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let query = (this.client as any)
+      .from('couriers')
+      .select('*, courier_documents(*)')
+      .eq('direction', 'ENTRANT')
+      .ilike('sender', `%${sender.trim()}%`)
+      .limit(20);
+
+    if (externalReference?.trim()) {
+      query = query.eq('external_reference', externalReference.trim());
+    }
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const rows = (data ?? []) as Array<CourierRow & { courier_documents?: DocumentRow[] }>;
+    if (rows.length === 0) return null;
+
+    if (externalReference?.trim()) {
+      return this.mapCourierWithDocs(rows[0]);
+    }
+
+    const subjectNeedle = (subject ?? '').trim().toLowerCase().slice(0, 15);
+    if (!subjectNeedle) return null;
+
+    const match = rows.find((r) => (r.subject ?? '').toLowerCase().includes(subjectNeedle));
+    return match ? this.mapCourierWithDocs(match) : null;
+  }
+
+  async registerIncoming(actor: UserProfile, data: RegisterIncomingInput): Promise<Courier> {
+    assertCan(actor, 'courrier.entrant.creer');
+
+    const { data: numberData, error: numberError } = await this.client.rpc('next_internal_number', {
+      p_sequence_key: 'ENTRANT',
+    });
+    if (numberError) throw numberError;
+
+    const unitId = actor.unitId && actor.unitId.length > 0 ? actor.unitId : null;
+
+    const { data: inserted, error } = await this.client
+      .from('couriers')
+      .insert({
+        direction: 'ENTRANT',
+        internal_number: numberData as string,
+        external_reference: data.externalReference ?? null,
+        reception_date: data.receptionDate,
+        document_date: data.documentDate,
+        sender: data.sender,
+        subject: data.subject,
+        courier_type: data.courierType,
+        priority: data.priority,
+        confidentiality: data.confidentiality,
+        status: 'ENREGISTRE',
+        registered_by: isUuid(actor.id) ? actor.id : null,
+        origin_unit_id: unitId,
+        current_step: 'Enregistré - En attente de soumission',
+      })
+      .select('*')
+      .single();
+
+    if (error) throw error;
+
+    // Démarrer l'instance workflow (type → workflow publié, sinon générique)
+    try {
+      const wf = new (
+        await import('@/infrastructure/repositories/supabase-workflow-repository')
+      ).SupabaseWorkflowRepository(this.client);
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: typeRow } = await (this.client as any)
+        .from('courier_types')
+        .select('default_workflow_id')
+        .eq('name', data.courierType)
+        .maybeSingle();
+
+      let template = typeRow?.default_workflow_id
+        ? await wf.getTemplateById(typeRow.default_workflow_id)
+        : null;
+      if (!template || template.status !== 'PUBLISHED') {
+        template = await wf.getPublishedByCode('ENTRANT_GENERIQUE');
+      }
+      if (template) {
+        await wf.startInstance(inserted.id, template);
+      }
+    } catch (wfErr) {
+      console.error('Workflow bootstrap failed', wfErr);
+    }
+
+    await this.client.from('audit_logs').insert({
+      actor_id: inserted.registered_by,
+      actor_name: actor.fullName,
+      actor_role: actor.roleCode,
+      action: 'COURIER_REGISTERED',
+      resource_type: 'Courier',
+      resource_id: inserted.id,
+      details: `Enregistrement du courrier N° ${inserted.internal_number}`,
+    });
+
+    return (await this.getCourierById(inserted.id)) ?? mapCourierRow(inserted, []);
+  }
+
+  async attachDocument(
+    actor: UserProfile,
+    courierId: string,
+    doc: AttachDocumentInput
+  ): Promise<Courier> {
+    const { error } = await this.client.from('courier_documents').insert({
+      courier_id: courierId,
+      title: doc.title,
+      category: doc.category,
+      file_name: doc.fileName,
+      file_size: doc.fileSize,
+      mime_type: doc.mimeType,
+      storage_path: doc.storagePath,
+      version: 1,
+      uploaded_by: isUuid(actor.id) ? actor.id : null,
+    });
+
+    if (error) throw error;
+
+    const refreshed = await this.getCourierById(courierId);
+    if (!refreshed) throw new Error('Courrier introuvable après rattachement document.');
+    return refreshed;
+  }
+
+  async submitToReview(actor: UserProfile, courierId: string): Promise<Courier> {
+    const { TransitionService } = await import('@/core/application/transition-service');
+    const { SupabaseWorkflowRepository } = await import(
+      '@/infrastructure/repositories/supabase-workflow-repository'
+    );
+    const service = new TransitionService(new SupabaseWorkflowRepository(this.client), this);
+    return service.submitToReview(actor, courierId);
+  }
+
+  async recordDecision(
+    actor: UserProfile,
+    courierId: string,
+    data: RecordDecisionInput
+  ): Promise<Courier> {
+    const { TransitionService, resolveActionCodeForDecision } = await import(
+      '@/core/application/transition-service'
+    );
+    const { SupabaseWorkflowRepository } = await import(
+      '@/infrastructure/repositories/supabase-workflow-repository'
+    );
+    const service = new TransitionService(new SupabaseWorkflowRepository(this.client), this);
+    const actionCode = resolveActionCodeForDecision(data.decisionType, data.applySignature);
+    return service.applyDirectorAction(actor, courierId, actionCode, data);
+  }
+
+  async acknowledgeAssignment(
+    actor: UserProfile,
+    assignmentId: string,
+    status: Extract<Assignment['status'], 'RECUE' | 'EN_COURS' | 'REJETEE_ERREUR'>,
+    notes?: string
+  ): Promise<Courier> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: assignment, error } = await (this.client as any)
+      .from('assignments')
+      .select('courier_id')
+      .eq('id', assignmentId)
+      .single();
+    if (error || !assignment) throw error ?? new Error('Affectation introuvable');
+
+    const { TransitionService } = await import('@/core/application/transition-service');
+    const { SupabaseWorkflowRepository } = await import(
+      '@/infrastructure/repositories/supabase-workflow-repository'
+    );
+    const service = new TransitionService(new SupabaseWorkflowRepository(this.client), this);
+
+    const actionCode =
+      status === 'REJETEE_ERREUR'
+        ? 'SIGNALER_ERREUR'
+        : 'ACCUSER_RECEPTION';
+
+    return service.applyUnitAction(actor, assignment.courier_id, actionCode, {
+      assignmentId,
+      assignmentStatus: status,
+      notes,
+      reason: notes,
+    });
+  }
+
+  async completeAssignment(
+    actor: UserProfile,
+    assignmentId: string,
+    notes: string,
+    attachmentName?: string
+  ): Promise<Courier> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: assignment, error } = await (this.client as any)
+      .from('assignments')
+      .select('courier_id')
+      .eq('id', assignmentId)
+      .single();
+    if (error || !assignment) throw error ?? new Error('Affectation introuvable');
+
+    const { TransitionService } = await import('@/core/application/transition-service');
+    const { SupabaseWorkflowRepository } = await import(
+      '@/infrastructure/repositories/supabase-workflow-repository'
+    );
+    const service = new TransitionService(new SupabaseWorkflowRepository(this.client), this);
+    return service.applyUnitAction(actor, assignment.courier_id, 'TERMINER_TRAITEMENT', {
+      assignmentId,
+      notes,
+      attachmentName,
+    });
+  }
+
+  async listOutgoingCouriers(): Promise<Courier[]> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (this.client as any)
+      .from('couriers')
+      .select('*, courier_documents(*)')
+      .eq('direction', 'SORTANT')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return Promise.all(
+      ((data ?? []) as Array<CourierRow & { courier_documents?: DocumentRow[] }>).map((row) =>
+        this.mapCourierWithDocs(row)
+      )
+    );
+  }
+
+  async registerOutgoing(actor: UserProfile, data: RegisterOutgoingInput): Promise<Courier> {
+    assertCan(actor, 'courrier.sortant.creer');
+
+    const { data: numberData, error: numberError } = await this.client.rpc('next_internal_number', {
+      p_sequence_key: 'SORTANT',
+    });
+    if (numberError) throw numberError;
+
+    const today = new Date().toISOString().slice(0, 10);
+    const unitId = actor.unitId && actor.unitId.length > 0 ? actor.unitId : null;
+
+    const { data: inserted, error } = await this.client
+      .from('couriers')
+      .insert({
+        direction: 'SORTANT',
+        internal_number: numberData as string,
+        reception_date: today,
+        document_date: data.documentDate ?? today,
+        sender: 'Direction des Finances et du Matériel (DFM-MTFPDS)',
+        recipient_external: data.recipientExternal,
+        subject: data.subject,
+        courier_type: data.courierType ?? 'Note / Réponse Sortante',
+        priority: data.priority ?? 'NORMALE',
+        confidentiality: data.confidentiality ?? 'PUBLIC',
+        status: 'ENREGISTRE',
+        registered_by: isUuid(actor.id) ? actor.id : null,
+        origin_unit_id: unitId,
+        linked_courier_id: data.linkedCourierId || null,
+        current_step: 'Enregistré — prêt à expédier',
+      })
+      .select('*')
+      .single();
+
+    if (error) throw error;
+
+    if (data.fileName) {
+      await this.client.from('courier_documents').insert({
+        courier_id: inserted.id,
+        title: data.fileName,
+        category: 'REPONSE',
+        file_name: data.fileName,
+        file_size: 0,
+        mime_type: 'application/pdf',
+        storage_path: `pending/${inserted.id}/${data.fileName}`,
+        uploaded_by: isUuid(actor.id) ? actor.id : null,
+      });
+    }
+
+    await this.client.from('audit_logs').insert({
+      actor_id: isUuid(actor.id) ? actor.id : null,
+      actor_name: actor.fullName,
+      actor_role: actor.roleCode,
+      action: 'OUTGOING_COURIER_REGISTERED',
+      resource_type: 'Courier',
+      resource_id: inserted.id,
+      details: `Courrier sortant N° ${inserted.internal_number} pour ${data.recipientExternal}`,
+    });
+
+    return (await this.getCourierById(inserted.id)) ?? mapCourierRow(inserted, []);
+  }
+
+  async updateOutgoing(
+    actor: UserProfile,
+    courierId: string,
+    data: UpdateOutgoingInput
+  ): Promise<Courier> {
+    assertCan(actor, 'courrier.sortant.enregistrer');
+
+    const existing = await this.getCourierById(courierId);
+    if (!existing || existing.direction !== 'SORTANT') {
+      throw new Error('Courrier sortant introuvable');
+    }
+    if (existing.status === 'TERMINE' || existing.status === 'ARCHIVE') {
+      throw new Error('Courrier déjà expédié — modification interdite');
+    }
+
+    const { error } = await this.client
+      .from('couriers')
+      .update({
+        recipient_external: data.recipientExternal ?? existing.recipientExternal ?? null,
+        subject: data.subject ?? existing.subject,
+        linked_courier_id:
+          data.linkedCourierId === null
+            ? null
+            : data.linkedCourierId ?? existing.linkedCourierId ?? null,
+        priority: data.priority ?? existing.priority,
+      })
+      .eq('id', courierId);
+    if (error) throw error;
+
+    await this.client.from('audit_logs').insert({
+      actor_id: isUuid(actor.id) ? actor.id : null,
+      actor_name: actor.fullName,
+      actor_role: actor.roleCode,
+      action: 'OUTGOING_COURIER_UPDATED',
+      resource_type: 'Courier',
+      resource_id: courierId,
+      details: `Modification du sortant ${existing.internalNumber}`,
+    });
+
+    return (await this.getCourierById(courierId))!;
+  }
+
+  async dispatchOutgoing(actor: UserProfile, courierId: string): Promise<Courier> {
+    assertCan(actor, 'courrier.sortant.expedier');
+
+    const existing = await this.getCourierById(courierId);
+    if (!existing || existing.direction !== 'SORTANT') {
+      throw new Error('Courrier sortant introuvable');
+    }
+    if (existing.status === 'TERMINE') {
+      throw new Error('Déjà expédié');
+    }
+
+    const { error } = await this.client
+      .from('couriers')
+      .update({
+        status: 'TERMINE',
+        current_step: 'Expédié aux destinataires',
+        closed_at: new Date().toISOString(),
+      })
+      .eq('id', courierId);
+    if (error) throw error;
+
+    // Copie métadonnée "version signée" si signature active
+    if (actor.hasActiveSignature && existing.documents[0]) {
+      const orig = existing.documents[0];
+      await this.client.from('courier_documents').insert({
+        courier_id: courierId,
+        title: `Signé — ${orig.title}`,
+        category: 'VERSION_SIGNEE',
+        file_name: `SIGNE_${orig.fileName}`,
+        file_size: orig.fileSize,
+        mime_type: orig.mimeType,
+        storage_path: `pending/${courierId}/SIGNE_${orig.fileName}`,
+        version: orig.version + 1,
+        signed_by: isUuid(actor.id) ? actor.id : null,
+        signed_at: new Date().toISOString(),
+        uploaded_by: isUuid(actor.id) ? actor.id : null,
+      });
+    }
+
+    await this.client.from('audit_logs').insert({
+      actor_id: isUuid(actor.id) ? actor.id : null,
+      actor_name: actor.fullName,
+      actor_role: actor.roleCode,
+      action: 'OUTGOING_COURIER_DISPATCHED',
+      resource_type: 'Courier',
+      resource_id: courierId,
+      details: `Expédition du sortant ${existing.internalNumber}`,
+    });
+
+    return (await this.getCourierById(courierId))!;
+  }
+
+  private async mapCourierWithDocs(
+    row: CourierRow & { courier_documents?: DocumentRow[] | null }
+  ): Promise<Courier> {
+    const docs = row.courier_documents ?? [];
+    const mappedDocs = await Promise.all(docs.map((d) => this.mapDocument(d)));
+    const base = mapCourierRow(row, mappedDocs);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const db = this.client as any;
+    const { data: decisions } = await db
+      .from('decisions')
+      .select('*, decision_instructions(instruction_code)')
+      .eq('courier_id', row.id)
+      .order('created_at', { ascending: false });
+
+    const { data: assignments } = await db
+      .from('assignments')
+      .select('*')
+      .eq('courier_id', row.id)
+      .order('assigned_at', { ascending: false });
+
+    base.decisions = (decisions ?? []).map(
+      (d: Record<string, unknown> & { decision_instructions?: Array<{ instruction_code: string }> }) => ({
+        id: String(d.id),
+        courierId: String(d.courier_id),
+        reviewedBy: String(d.reviewed_by ?? ''),
+        reviewerRole: String(d.reviewer_role ?? ''),
+        decisionType: d.decision_type as Courier['decisions'][0]['decisionType'],
+        instructions: (d.decision_instructions ?? []).map((i) => i.instruction_code) as Courier['decisions'][0]['instructions'],
+        assignedUnitIds: [],
+        priority: d.priority as Courier['priority'],
+        deadline: d.deadline ? String(d.deadline) : undefined,
+        observationDfmAdjoint: d.observation_dfm_adjoint
+          ? String(d.observation_dfm_adjoint)
+          : undefined,
+        observationDfm: d.observation_dfm ? String(d.observation_dfm) : undefined,
+        rejectionReason: d.rejection_reason ? String(d.rejection_reason) : undefined,
+        createdAt: String(d.created_at),
+      })
+    );
+
+    // Enrich assignedUnitIds from assignments linked to latest decision
+    if (base.decisions[0] && assignments) {
+      base.decisions[0].assignedUnitIds = (assignments as Array<{ decision_id: string; unit_id: string }>)
+        .filter((a) => a.decision_id === base.decisions[0].id)
+        .map((a) => a.unit_id);
+    }
+
+    base.assignments = (assignments ?? []).map((a: Record<string, unknown>) => ({
+      id: String(a.id),
+      courierId: String(a.courier_id),
+      decisionId: String(a.decision_id ?? ''),
+      unitId: String(a.unit_id),
+      assignedUserId: a.assigned_user_id ? String(a.assigned_user_id) : undefined,
+      isMainRecipient: Boolean(a.is_main_recipient),
+      status: a.status as Courier['assignments'][0]['status'],
+      assignedAt: String(a.assigned_at),
+      acknowledgedAt: a.acknowledged_at ? String(a.acknowledged_at) : undefined,
+      acknowledgedBy: a.acknowledged_by ? String(a.acknowledged_by) : undefined,
+      completedAt: a.completed_at ? String(a.completed_at) : undefined,
+      rejectionReason: a.rejection_reason ? String(a.rejection_reason) : undefined,
+      notes: a.notes ? String(a.notes) : undefined,
+    }));
+
+    return base;
+  }
+
+  private async mapDocument(row: DocumentRow): Promise<CourierDocument> {
+    let fileUrl = '#';
+    if (row.storage_path && !row.storage_path.startsWith('pending/')) {
+      let signed = await this.client.storage
+        .from('outgoing-documents')
+        .createSignedUrl(row.storage_path, 60 * 60);
+      if (!signed.data?.signedUrl) {
+        signed = await this.client.storage
+          .from('incoming-documents')
+          .createSignedUrl(row.storage_path, 60 * 60);
+      }
+      if (signed.data?.signedUrl) fileUrl = signed.data.signedUrl;
+    }
+
+    return {
+      id: row.id,
+      courierId: row.courier_id,
+      title: row.title,
+      category: row.category as CourierDocument['category'],
+      fileName: row.file_name,
+      fileSize: Number(row.file_size ?? 0),
+      mimeType: row.mime_type,
+      fileUrl,
+      version: row.version,
+      signedBy: row.signed_by ?? undefined,
+      signedAt: row.signed_at ?? undefined,
+      hash: row.content_hash ?? undefined,
+      uploadedAt: row.uploaded_at,
+    };
+  }
+}
+
+function mapCourierRow(row: CourierRow, documents: CourierDocument[]): Courier {
+  return {
+    id: row.id,
+    direction: row.direction,
+    internalNumber: row.internal_number,
+    externalReference: row.external_reference ?? undefined,
+    receptionDate: row.reception_date ?? '',
+    documentDate: row.document_date ?? '',
+    sender: row.sender ?? '',
+    recipientExternal: row.recipient_external ?? undefined,
+    subject: row.subject,
+    courierType: row.courier_type,
+    priority: row.priority,
+    confidentiality: row.confidentiality,
+    status: row.status as Courier['status'],
+    registeredBy: row.registered_by ?? '',
+    originUnitId: row.origin_unit_id ?? '',
+    currentStep: row.current_step ?? '',
+    deadline: row.deadline ?? undefined,
+    documents,
+    decisions: [],
+    assignments: [],
+    linkedCourierId: row.linked_courier_id ?? undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    closedAt: row.closed_at ?? undefined,
+  };
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    value
+  );
+}

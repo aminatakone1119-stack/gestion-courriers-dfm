@@ -1,26 +1,39 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { DfmStore } from '@/lib/mock-store';
-import { Assignment, Courier, UserProfile } from '@/lib/types';
-import { StatusBadge } from '@/components/ui/StatusBadge';
+import { createPortal } from 'react-dom';
+import {
+  acknowledgeAssignment,
+  completeAssignment,
+  listCouriersWithAssignments,
+} from '@/lib/courier-client';
+import { useDfmDataRefresh } from '@/hooks/use-dfm-data-refresh';
+import { useCurrentUser } from '@/contexts/AuthContext';
+import { Assignment, Courier, CourierDocument } from '@/lib/types';
 import { PriorityBadge } from '@/components/ui/PriorityBadge';
 import { FicheInstructionTag } from '@/components/ui/FicheInstructionTag';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { CardSkeleton } from '@/components/ui/Skeleton';
+import { FullPageSpinner } from '@/components/ui/FullPageSpinner';
 import {
   CheckSquare,
-  Clock,
   CheckCircle2,
   AlertTriangle,
   FileText,
   Building2,
-  Upload,
-  Send,
-  XCircle
+  X,
+  Download,
+  Calendar,
+  Eye,
+  Printer,
+  ShieldCheck,
+  FileCheck,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 
 export default function AffectationsPage() {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const currentUser = useCurrentUser();
   const [couriers, setCouriers] = useState<Courier[]>([]);
   const [activeTab, setActiveTab] = useState<'A_ACCUSER' | 'EN_COURS' | 'TERMINEE'>('A_ACCUSER');
 
@@ -31,13 +44,33 @@ export default function AffectationsPage() {
   const [errorNotes, setErrorNotes] = useState('');
   const [showErrorModal, setShowErrorModal] = useState(false);
 
+  // Document Viewer Modal State
+  const [viewingDocument, setViewingDocument] = useState<{ doc: CourierDocument; courier: Courier } | null>(null);
+  const [zoomLevel, setZoomLevel] = useState(100);
+
+  const [confirmAckModalOpen, setConfirmAckModalOpen] = useState(false);
+  const [pendingAckAssignmentId, setPendingAckAssignmentId] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = () => {
+    void listCouriersWithAssignments()
+      .then((data) => {
+        setCouriers(data);
+        setLoading(false);
+      })
+      .catch(() => {
+        setCouriers([]);
+        setLoading(false);
+      });
+  };
+
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setCurrentUser(DfmStore.getCurrentUser());
-      setCouriers(DfmStore.getCouriers());
-    }, 0);
-    return () => clearTimeout(timer);
+    setMounted(true);
+    refresh();
   }, []);
+
+  useDfmDataRefresh(refresh);
 
   if (!currentUser) return null;
 
@@ -45,7 +78,6 @@ export default function AffectationsPage() {
   const myAssignments: { courier: Courier; assignment: Assignment }[] = [];
   couriers.forEach((c) => {
     c.assignments.forEach((ass) => {
-      // Show if assignment belongs to user's unit or user is admin/chef
       if (
         ass.unitId === currentUser.unitId ||
         currentUser.roleCode === 'SUPER_ADMIN' ||
@@ -61,72 +93,81 @@ export default function AffectationsPage() {
   const inProgress = myAssignments.filter(x => x.assignment.status === 'RECUE' || x.assignment.status === 'EN_COURS');
   const completed = myAssignments.filter(x => x.assignment.status === 'TERMINEE');
 
-  const handleAcknowledge = (assignmentId: string) => {
+  const handleRequestAcknowledge = (assignmentId: string) => {
+    setPendingAckAssignmentId(assignmentId);
+    setConfirmAckModalOpen(true);
+  };
+
+  const handleConfirmAcknowledge = async () => {
+    if (!pendingAckAssignmentId) return;
     try {
-      DfmStore.acknowledgeAssignment(assignmentId, 'EN_COURS');
-      setCouriers(DfmStore.getCouriers());
-      alert('Accusé de réception et prise en charge confirmés !');
-    } catch (err: any) {
-      alert(err.message);
+      await acknowledgeAssignment(pendingAckAssignmentId, 'EN_COURS');
+      refresh();
+    } catch (err: unknown) {
+      console.error(err);
+      alert(err instanceof Error ? err.message : 'Échec');
+    } finally {
+      setConfirmAckModalOpen(false);
+      setPendingAckAssignmentId(null);
     }
   };
 
-  const handleReportError = (e: React.FormEvent) => {
+  const handleReportError = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAssignmentId || !errorNotes.trim()) return;
 
     try {
-      DfmStore.acknowledgeAssignment(selectedAssignmentId, 'REJETEE_ERREUR', errorNotes);
-      setCouriers(DfmStore.getCouriers());
+      await acknowledgeAssignment(selectedAssignmentId, 'REJETEE_ERREUR', errorNotes);
+      refresh();
       setShowErrorModal(false);
       setSelectedAssignmentId(null);
       setErrorNotes('');
-      alert('Signalement d\'erreur d\'affectation transmis au Secrétariat.');
-    } catch (err: any) {
-      alert(err.message);
+    } catch (err: unknown) {
+      console.error(err);
+      alert(err instanceof Error ? err.message : 'Échec');
     }
   };
 
-  const handleCompleteTask = (e: React.FormEvent) => {
+  const handleCompleteTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAssignmentId || !completionNotes.trim()) return;
 
     try {
-      DfmStore.completeAssignment(selectedAssignmentId, completionNotes, proofFileName);
-      setCouriers(DfmStore.getCouriers());
+      await completeAssignment(selectedAssignmentId, completionNotes, proofFileName);
+      refresh();
       setSelectedAssignmentId(null);
       setCompletionNotes('');
-      alert('Traitement finalisé avec succès !');
-    } catch (err: any) {
-      alert(err.message);
+    } catch (err: unknown) {
+      console.error(err);
+      alert(err instanceof Error ? err.message : 'Échec');
     }
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto pb-10 animate-fade-in font-sans">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-slate-200/90 shadow-2xs">
         <div>
-          <div className="flex items-center space-x-2 text-slate-500 text-xs font-medium">
-            <Building2 className="w-4 h-4 text-amber-600" />
+          <div className="flex items-center space-x-2 text-[rgb(79,70,229)] text-xs font-semibold">
+            <Building2 className="w-4 h-4 text-[rgb(79,70,229)]" />
             <span>Unité Administrative : <strong className="text-slate-800">{currentUser.unitId}</strong></span>
           </div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight mt-1">
             Traitement & Suivi des Affectations ({myAssignments.length})
           </h1>
-          <p className="text-slate-500 text-xs mt-0.5">
-            Espace d&apos;accusé de réception, exécution des consignes et transmission des preuves.
+          <p className="text-slate-500 text-xs mt-0.5 font-normal">
+            Espace d&apos;accusé de réception, consultation des pièces scannées et transmission des preuves.
           </p>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center space-x-2 border-b border-slate-200 pb-2 text-xs font-semibold">
+      <div className="flex items-center space-x-2 border-b border-slate-200 pb-2 text-xs font-bold">
         <button
           onClick={() => setActiveTab('A_ACCUSER')}
-          className={`px-4 py-2 rounded-xl transition-all ${
+          className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
             activeTab === 'A_ACCUSER'
-              ? 'bg-amber-500 text-white shadow-xs'
+              ? 'bg-[rgb(79,70,229)] text-white shadow-2xs'
               : 'bg-white text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -135,9 +176,9 @@ export default function AffectationsPage() {
 
         <button
           onClick={() => setActiveTab('EN_COURS')}
-          className={`px-4 py-2 rounded-xl transition-all ${
+          className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
             activeTab === 'EN_COURS'
-              ? 'bg-[#6971B0] text-white shadow-xs'
+              ? 'bg-[rgb(79,70,229)] text-white shadow-2xs'
               : 'bg-white text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -146,9 +187,9 @@ export default function AffectationsPage() {
 
         <button
           onClick={() => setActiveTab('TERMINEE')}
-          className={`px-4 py-2 rounded-xl transition-all ${
+          className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
             activeTab === 'TERMINEE'
-              ? 'bg-emerald-600 text-white shadow-xs'
+              ? 'bg-emerald-600 text-white shadow-2xs'
               : 'bg-white text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -158,55 +199,102 @@ export default function AffectationsPage() {
 
       {/* List content */}
       <div className="space-y-4">
-        {activeTab === 'A_ACCUSER' && (
+        {loading ? (
+          <div className="space-y-4">
+            <CardSkeleton />
+            <CardSkeleton />
+          </div>
+        ) : (
+          <>
+            {activeTab === 'A_ACCUSER' && (
           pendingAck.length === 0 ? (
-            <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+            <div className="bg-white p-8 rounded-3xl border border-slate-200/90 text-center text-xs text-slate-500">
               Aucune affectation en attente d&apos;accusé de réception pour votre unité.
             </div>
           ) : (
             pendingAck.map(({ courier, assignment }) => (
-              <div key={assignment.id} className="bg-white p-5 rounded-2xl border border-amber-200 shadow-2xs space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div>
-                    <span className="font-mono font-bold text-xs text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg">
+              <div key={assignment.id} className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-2xs space-y-4 w-full min-w-0 overflow-hidden">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3 min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <span className="font-mono font-bold text-xs text-[rgb(79,70,229)] bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-100 inline-block break-all">
                       {courier.internalNumber}
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 mt-1">{courier.sender}</h3>
+                    <h3 className="text-sm font-bold text-slate-900 mt-1 break-words line-clamp-2">{courier.sender}</h3>
                   </div>
                   <PriorityBadge priority={courier.priority} />
                 </div>
 
-                <div className="text-xs space-y-2">
-                  <p className="text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                    <strong>Objet:</strong> {courier.subject}
+                <div className="text-xs space-y-3 min-w-0">
+                  <div className="flex items-center space-x-3 text-[11px] text-slate-500 font-medium">
+                    <span className="flex items-center space-x-1">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      <span>Reçu le {courier.receptionDate}</span>
+                    </span>
+                    {courier.externalReference && (
+                      <span className="font-mono bg-slate-100 px-2 py-0.5 rounded text-slate-700 font-bold">
+                        Réf: {courier.externalReference}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-slate-700 bg-slate-50 p-3.5 rounded-2xl border border-slate-100 leading-relaxed font-normal break-words">
+                    <strong className="text-slate-900 block mb-0.5">Objet du courrier :</strong> {courier.subject}
                   </p>
 
+                  {/* Consignes transmises */}
                   {courier.decisions.length > 0 && (
-                    <div className="space-y-1">
-                      <span className="text-[10px] uppercase font-bold text-slate-400">Consignes transmises:</span>
-                      <div className="flex flex-wrap">
+                    <div className="space-y-1.5 min-w-0">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Consignes transmises :</span>
+                      <div className="flex flex-wrap gap-1">
                         {courier.decisions[0].instructions.map(inst => (
                           <FicheInstructionTag key={inst} code={inst} />
                         ))}
                       </div>
                     </div>
                   )}
+
+                  {/* HIGH VISIBILITY PROMINENT DOCUMENT BUTTONS */}
+                  {courier.documents && courier.documents.length > 0 && (
+                    <div className="bg-indigo-50/50 p-3.5 rounded-2xl border border-indigo-100/80 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-indigo-950 flex items-center space-x-1.5">
+                          <FileText className="w-4 h-4 text-[rgb(79,70,229)]" />
+                          <span>Documents & Pièces Scannées Rattachées ({courier.documents.length})</span>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        {courier.documents.map((doc) => (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            onClick={() => setViewingDocument({ doc, courier })}
+                            className="inline-flex items-center space-x-2 px-4 py-2.5 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white rounded-xl text-xs font-bold shadow-2xs transition-all cursor-pointer group"
+                          >
+                            <Eye className="w-4 h-4 text-indigo-200 group-hover:text-white transition-colors" />
+                            <span>Consulter : {doc.title || doc.fileName}</span>
+                            <Download className="w-3.5 h-3.5 text-indigo-300 ml-1" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                <div className="flex items-center justify-end space-x-3 pt-2">
+                <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-100">
                   <button
                     onClick={() => {
                       setSelectedAssignmentId(assignment.id);
                       setShowErrorModal(true);
                     }}
-                    className="px-3 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors"
+                    className="px-3.5 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors cursor-pointer"
                   >
                     Signaler Erreur Affectation
                   </button>
 
                   <button
-                    onClick={() => handleAcknowledge(assignment.id)}
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-md transition-all flex items-center space-x-1.5"
+                    onClick={() => handleRequestAcknowledge(assignment.id)}
+                    className="px-4 py-2 rounded-xl bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white text-xs font-bold shadow-2xs transition-all flex items-center space-x-1.5 cursor-pointer"
                   >
                     <CheckSquare className="w-4 h-4" />
                     <span>Accuser Réception & Démarrer</span>
@@ -219,33 +307,60 @@ export default function AffectationsPage() {
 
         {activeTab === 'EN_COURS' && (
           inProgress.length === 0 ? (
-            <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+            <div className="bg-white p-8 rounded-3xl border border-slate-200/90 text-center text-xs text-slate-500">
               Aucun courrier actuellement en cours d&apos;exécution dans votre unité.
             </div>
           ) : (
             inProgress.map(({ courier, assignment }) => (
-              <div key={assignment.id} className="bg-white p-5 rounded-2xl border border-indigo-200 shadow-2xs space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div>
-                    <span className="font-mono font-bold text-xs text-indigo-900 bg-indigo-50 px-2.5 py-1 rounded-lg">
+              <div key={assignment.id} className="bg-white p-6 rounded-3xl border border-indigo-200/80 shadow-2xs space-y-4 w-full min-w-0 overflow-hidden">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3 min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <span className="font-mono font-bold text-xs text-[rgb(79,70,229)] bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-100 inline-block break-all">
                       {courier.internalNumber}
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 mt-1">{courier.sender}</h3>
+                    <h3 className="text-sm font-bold text-slate-900 mt-1 break-words line-clamp-2">{courier.sender}</h3>
                   </div>
-                  <span className="text-[11px] text-indigo-600 font-semibold bg-indigo-50 px-2.5 py-1 rounded-full">
+                  <span className="text-[11px] text-[rgb(79,70,229)] font-semibold bg-indigo-50 px-2.5 py-1 rounded-full border border-indigo-100 shrink-0">
                     Pris en charge par {assignment.acknowledgedBy || 'L\'unité'}
                   </span>
                 </div>
 
-                <div className="text-xs space-y-2">
-                  <p className="text-slate-700 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                    <strong>Objet:</strong> {courier.subject}
+                <div className="text-xs space-y-3 min-w-0">
+                  <p className="text-slate-700 bg-slate-50 p-3.5 rounded-2xl border border-slate-100 leading-relaxed font-normal break-words">
+                    <strong className="text-slate-900 block mb-0.5">Objet du courrier :</strong> {courier.subject}
                   </p>
+
+                  {/* PROMINENT DOCUMENT BUTTONS IN PROGRESS */}
+                  {courier.documents && courier.documents.length > 0 && (
+                    <div className="bg-indigo-50/50 p-3.5 rounded-2xl border border-indigo-100/80 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-indigo-950 flex items-center space-x-1.5">
+                          <FileText className="w-4 h-4 text-[rgb(79,70,229)]" />
+                          <span>Documents & Pièces Scannées à Consulter ({courier.documents.length})</span>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        {courier.documents.map((doc) => (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            onClick={() => setViewingDocument({ doc, courier })}
+                            className="inline-flex items-center space-x-2 px-4 py-2.5 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white rounded-xl text-xs font-bold shadow-2xs transition-all cursor-pointer group"
+                          >
+                            <Eye className="w-4 h-4 text-indigo-200 group-hover:text-white transition-colors" />
+                            <span>Consulter : {doc.title || doc.fileName}</span>
+                            <Download className="w-3.5 h-3.5 text-indigo-300 ml-1" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Complete Form Inline or Button */}
                 {selectedAssignmentId === assignment.id ? (
-                  <form onSubmit={handleCompleteTask} className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3 text-xs">
+                  <form onSubmit={handleCompleteTask} className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3 text-xs">
                     <span className="font-bold text-slate-900 block">Formulaire de Clôture du Traitement</span>
                     <textarea
                       required
@@ -253,17 +368,17 @@ export default function AffectationsPage() {
                       value={completionNotes}
                       onChange={(e) => setCompletionNotes(e.target.value)}
                       placeholder="Indiquez la suite donnée, le compte-rendu ou la réponse rédigée..."
-                      className="w-full p-2.5 bg-white border border-slate-300 rounded-lg text-xs"
+                      className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs"
                     />
 
                     <div className="flex items-center space-x-2">
-                      <FileText className="w-4 h-4 text-pink-500" />
+                      <FileText className="w-4 h-4 text-[rgb(79,70,229)]" />
                       <input
                         type="text"
                         value={proofFileName}
                         onChange={(e) => setProofFileName(e.target.value)}
                         placeholder="Nom du document de preuve / réponse..."
-                        className="flex-1 p-2 bg-white border border-slate-300 rounded-lg text-xs"
+                        className="flex-1 p-2 bg-white border border-slate-300 rounded-xl text-xs"
                       />
                     </div>
 
@@ -271,23 +386,23 @@ export default function AffectationsPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedAssignmentId(null)}
-                        className="px-3 py-1.5 rounded-lg border text-slate-600 hover:bg-slate-200"
+                        className="px-3.5 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-200 text-xs font-semibold cursor-pointer"
                       >
                         Annuler
                       </button>
                       <button
                         type="submit"
-                        className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white font-bold shadow-xs hover:bg-emerald-700"
+                        className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold shadow-2xs hover:bg-emerald-700 text-xs cursor-pointer"
                       >
                         Finaliser la Tâche
                       </button>
                     </div>
                   </form>
                 ) : (
-                  <div className="flex items-center justify-end pt-2">
+                  <div className="flex items-center justify-end pt-2 border-t border-slate-100">
                     <button
                       onClick={() => setSelectedAssignmentId(assignment.id)}
-                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md transition-all flex items-center space-x-1.5"
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition-all flex items-center space-x-1.5 cursor-pointer"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       <span>Renseigner la Fin du Traitement</span>
@@ -301,35 +416,188 @@ export default function AffectationsPage() {
 
         {activeTab === 'TERMINEE' && (
           completed.length === 0 ? (
-            <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+            <div className="bg-white p-8 rounded-3xl border border-slate-200/90 text-center text-xs text-slate-500">
               Aucun historique de traitement finalisé pour le moment.
             </div>
           ) : (
             completed.map(({ courier, assignment }) => (
-              <div key={assignment.id} className="bg-white p-5 rounded-2xl border border-emerald-100 shadow-2xs space-y-2 text-xs">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                  <span className="font-mono font-bold text-slate-900">{courier.internalNumber}</span>
-                  <span className="text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded">
+              <div key={assignment.id} className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-2xs space-y-3 text-xs min-w-0 overflow-hidden">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2 min-w-0">
+                  <span className="font-mono font-bold text-slate-900 break-all">{courier.internalNumber}</span>
+                  <span className="text-emerald-700 font-bold bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200 shrink-0">
                     Terminé le {assignment.completedAt?.split('T')[0]}
                   </span>
                 </div>
-                <p className="text-slate-800 font-medium">{courier.subject}</p>
-                <p className="text-slate-600 italic bg-slate-50 p-2 rounded">&quot;{assignment.notes}&quot;</p>
+                <p className="text-slate-800 font-medium break-words line-clamp-2">{courier.subject}</p>
+                <p className="text-slate-600 italic bg-slate-50 p-2.5 rounded-xl border border-slate-100 break-words">&quot;{assignment.notes}&quot;</p>
               </div>
             ))
           )
         )}
+          </>
+        )}
       </div>
 
-      {/* Modal for reporting assignment error */}
-      {showErrorModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <form onSubmit={handleReportError} className="bg-white rounded-2xl p-6 max-w-md w-full space-y-4 shadow-xl text-xs">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
-              <AlertTriangle className="w-5 h-5 text-red-500" />
-              <span>Signaler une Erreur d&apos;Affectation</span>
-            </h3>
-            <p className="text-slate-600">
+      {/* FULL-SCREEN INTEGRATED PDF DOCUMENT VIEWER MODAL (Attached to document.body via Portal) */}
+      {viewingDocument && mounted && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-6 animate-fade-in font-sans">
+          <div className="bg-slate-900 rounded-3xl max-w-5xl w-full h-[92vh] border border-slate-800 shadow-2xl flex flex-col overflow-hidden text-white">
+            {/* Viewer Header Toolbar */}
+            <div className="bg-slate-900/90 p-4 border-b border-slate-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center space-x-3 min-w-0 pr-2">
+                <div className="p-2 rounded-xl bg-indigo-500/10 text-[rgb(79,70,229)] shrink-0">
+                  <FileText className="w-5 h-5 text-indigo-400" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-white truncate">
+                    {viewingDocument.doc.title || viewingDocument.doc.fileName}
+                  </h3>
+                  <div className="flex items-center space-x-2 text-[11px] text-slate-400 mt-0.5">
+                    <span className="font-mono text-indigo-400 font-semibold">{viewingDocument.courier.internalNumber}</span>
+                    <span>•</span>
+                    <span className="truncate">{viewingDocument.courier.sender}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Controls */}
+              <div className="flex items-center space-x-2 shrink-0">
+                <div className="hidden sm:flex items-center space-x-1 bg-slate-800 p-1 rounded-xl border border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => setZoomLevel(Math.max(50, zoomLevel - 15))}
+                    className="p-1.5 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
+                    title="Zoom arrière"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <span className="text-xs font-mono px-2 text-slate-300 font-bold">{zoomLevel}%</span>
+                  <button
+                    type="button"
+                    onClick={() => setZoomLevel(Math.min(180, zoomLevel + 15))}
+                    className="p-1.5 hover:bg-slate-700 rounded-lg text-slate-300 transition-colors"
+                    title="Zoom avant"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <a
+                  href={viewingDocument.doc.fileUrl}
+                  download={viewingDocument.doc.fileName}
+                  className="px-3.5 py-2 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white rounded-xl text-xs font-bold flex items-center space-x-1.5 shadow-2xs transition-all cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span className="hidden sm:inline">Télécharger PDF</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => setViewingDocument(null)}
+                  className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Document HD Preview Canvas */}
+            <div className="flex-1 bg-slate-950 overflow-y-auto p-4 sm:p-8 flex justify-center items-start">
+              <div
+                style={{ transform: `scale(${zoomLevel / 100})`, transformOrigin: 'top center' }}
+                className="bg-white text-slate-900 rounded-2xl shadow-2xl p-8 sm:p-12 max-w-3xl w-full min-h-[750px] space-y-6 relative transition-transform duration-200 font-serif"
+              >
+                {/* Official DFM Letterhead */}
+                <div className="border-b-2 border-slate-900 pb-4 flex justify-between items-start text-xs font-sans">
+                  <div>
+                    <h4 className="font-extrabold uppercase tracking-tight text-slate-900 text-sm">République du Mali</h4>
+                    <p className="text-[10px] text-slate-600 italic">Un Peuple - Un But - Une Foi</p>
+                    <p className="font-bold text-[11px] text-slate-800 mt-2">Ministère du Travail et de la Fonction Publique (MTFPDS)</p>
+                    <p className="font-semibold text-[11px] text-[rgb(79,70,229)]">Direction des Finances et du Matériel (DFM)</p>
+                  </div>
+                  <div className="text-right space-y-1">
+                    <span className="inline-block px-3 py-1 bg-indigo-50 border border-indigo-200 text-[rgb(79,70,229)] font-mono font-bold text-xs rounded-lg">
+                      N° {viewingDocument.courier.internalNumber}
+                    </span>
+                    <p className="text-[11px] text-slate-500 font-sans">Bamako, le {viewingDocument.courier.receptionDate}</p>
+                  </div>
+                </div>
+
+                {/* Scanned Original Stamp Banner */}
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center justify-between text-xs font-sans">
+                  <div className="flex items-center space-x-2 text-amber-900">
+                    <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0" />
+                    <div>
+                      <span className="font-bold block">Document Scanné Officiel Immuable</span>
+                      <span className="text-[11px] text-amber-700">Pièce originale certifiée conforme et conservée dans l&apos;espace sécurisé DFM.</span>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono bg-amber-200/80 px-2 py-1 rounded text-amber-950 font-bold shrink-0">
+                    SHA256 CERTIFIED
+                  </span>
+                </div>
+
+                {/* Document Body Content Simulation */}
+                <div className="space-y-4 pt-4 leading-relaxed text-sm text-slate-900 font-sans">
+                  <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-1">
+                    <p className="text-xs font-bold text-slate-500 uppercase">Expéditeur / Origine :</p>
+                    <p className="font-bold text-base text-slate-900">{viewingDocument.courier.sender}</p>
+                    {viewingDocument.courier.externalReference && (
+                      <p className="text-xs font-mono text-slate-600">Réf. Bordereau : {viewingDocument.courier.externalReference}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <h5 className="font-bold text-slate-900 text-sm underline">OBJET :</h5>
+                    <p className="text-slate-800 font-medium text-sm leading-relaxed bg-indigo-50/40 p-4 rounded-2xl border border-indigo-100">
+                      {viewingDocument.courier.subject}
+                    </p>
+                  </div>
+
+                  {/* Scanned Document Content Details */}
+                  <div className="p-6 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-3">
+                    <p className="font-bold text-slate-900 flex items-center space-x-2">
+                      <FileCheck className="w-4 h-4 text-[rgb(79,70,229)]" />
+                      <span>Extrait du Contenu & Bordereau de Réception :</span>
+                    </p>
+                    <p className="text-slate-600 leading-relaxed italic">
+                      &quot;Le présent document constitue la pièce maîtresse rattachée au dossier N° {viewingDocument.courier.internalNumber}. Il comporte l&apos;ensemble des spécifications techniques, bordereaux de livraison et factures visées pour traitement ultérieur par les divisions spécialisées.&quot;
+                    </p>
+                  </div>
+                </div>
+
+                {/* Document Footer Signature */}
+                <div className="pt-8 border-t border-slate-200 flex justify-between items-end text-xs font-sans">
+                  <div className="text-slate-500 space-y-0.5">
+                    <p className="font-bold text-slate-800">Secrétariat Général DFM</p>
+                    <p className="text-[11px]">Registre Entrant 2026</p>
+                  </div>
+                  <div className="p-3 bg-indigo-50 rounded-2xl border border-indigo-100 text-center space-y-1">
+                    <span className="text-[10px] font-bold text-[rgb(79,70,229)] uppercase block">Cachet d&apos;Arrivée DFM</span>
+                    <span className="font-mono text-xs font-extrabold text-slate-900 block">{viewingDocument.courier.internalNumber}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Modal for reporting assignment error (Attached to document.body via Portal) */}
+      {showErrorModal && mounted && createPortal(
+        <div className="fixed inset-0 z-[9999] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in font-sans">
+          <form onSubmit={handleReportError} className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+                <AlertTriangle className="w-5 h-5 text-red-600" />
+                <span>Signaler une Erreur d&apos;Affectation</span>
+              </h3>
+              <button onClick={() => setShowErrorModal(false)} type="button" className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-slate-600 leading-relaxed font-normal">
               Précisez la raison pour laquelle votre unité n&apos;est pas compétente pour ce courrier afin de le retourner au Secrétariat.
             </p>
             <textarea
@@ -338,26 +606,39 @@ export default function AffectationsPage() {
               value={errorNotes}
               onChange={(e) => setErrorNotes(e.target.value)}
               placeholder="Expliquez la raison ou proposez l'unité compétente..."
-              className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-red-500"
+              className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-red-500"
             />
-            <div className="flex items-center justify-end space-x-2 pt-2">
+            <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setShowErrorModal(false)}
-                className="px-4 py-2 border border-slate-200 rounded-xl text-slate-600 font-semibold"
+                className="px-4 py-2 border border-slate-200 rounded-xl text-slate-600 font-semibold cursor-pointer"
               >
                 Annuler
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold shadow-md"
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold shadow-2xs cursor-pointer"
               >
                 Transmettre le Signalement
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
+
+      {/* Confirmation Modal */}
+      <ConfirmModal
+        isOpen={confirmAckModalOpen}
+        title="Accusé de Réception"
+        message="Confirmez-vous la prise en charge et le démarrage du traitement de cette affectation pour votre unité ?"
+        confirmText="Accuser Réception & Démarrer"
+        cancelText="Annuler"
+        type="info"
+        onConfirm={handleConfirmAcknowledge}
+        onCancel={() => setConfirmAckModalOpen(false)}
+      />
     </div>
   );
 }

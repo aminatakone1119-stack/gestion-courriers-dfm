@@ -16,7 +16,7 @@ export type CourierStatus =
 
 export type PriorityLevel = 'NORMALE' | 'URGENTE' | 'TRES_URGENTE';
 
-export type ScopeType = 'OWN' | 'ASSIGNED' | 'UNIT' | 'UNIT_TREE' | 'ORGANIZATION';
+export type ScopeType = 'OWN' | 'ASSIGNED' | 'UNIT' | 'UNIT_TREE' | 'ORGANIZATION' | 'SPECIFIC';
 
 export type PermissionEffect = 'ALLOW' | 'DENY';
 
@@ -59,6 +59,8 @@ export interface UserProfile {
   roleCode: string;
   unitId: string;
   phone?: string;
+  title?: string;
+  avatarUrl?: string;
   active: boolean;
   signatureUrl?: string;
   hasActiveSignature?: boolean;

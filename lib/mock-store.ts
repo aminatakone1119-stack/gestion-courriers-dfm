@@ -1,3 +1,5 @@
+import { can } from '@/lib/authorization/can';
+import { emitAppNotification, emitDataChanged } from '@/lib/notify-bus';
 import { COURIER_TYPES, FICHE_INSTRUCTIONS, INITIAL_DOCUMENT_TYPES, MOCK_USERS, ORGANIZATIONAL_UNITS } from './constants';
 import { Assignment, AuditLogEntry, Courier, Decision, DocumentTypeConfig, FicheInstructionCode, PriorityLevel, UserPermission, UserProfile } from './types';
 
@@ -9,6 +11,19 @@ const STORAGE_KEY_UNITS = 'dfm_courrier_units_v1';
 const STORAGE_KEY_TYPES = 'dfm_courrier_types_v1';
 const STORAGE_KEY_USERS = 'dfm_courrier_users_v1';
 const STORAGE_KEY_DOC_CONFIGS = 'dfm_courrier_doc_configs_v1';
+const STORAGE_KEY_ORG = 'dfm_org_config_v1';
+
+export interface OrgConfig {
+  name: string;
+  subtitle: string;
+  logoUrl: string;
+}
+
+const DEFAULT_ORG_CONFIG: OrgConfig = {
+  name: 'Direction des Finances et du Matériel',
+  subtitle: 'MTFPDS - République du Mali',
+  logoUrl: '',
+};
 
 const INITIAL_COURIERS: Courier[] = [
   {
@@ -199,6 +214,7 @@ export class DfmStore {
     if (typeof window === 'undefined') return;
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      emitDataChanged();
     } catch (e) {
       console.error('Storage error:', e);
     }
@@ -212,16 +228,39 @@ export class DfmStore {
   static getCurrentUser(): UserProfile {
     const saved = this.getStored<UserProfile | null>(STORAGE_KEY_USER, null);
     if (saved) return saved;
-    // Default to Directrice initially
+    // Default to Directrice if initialized
     return this.getUsers()[0];
+  }
+
+  static isAuthenticated(): boolean {
+    if (typeof window === 'undefined') return false;
+    return !!localStorage.getItem(STORAGE_KEY_USER);
+  }
+
+  static logout(): void {
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem(STORAGE_KEY_USER);
   }
 
   static setCurrentUser(userId: string): UserProfile {
     const users = this.getUsers();
     const found = users.find(u => u.id === userId) || users[0];
     this.setStored(STORAGE_KEY_USER, found);
-    this.addAuditEntry(found.id, found.fullName, found.roleCode, 'USER_SWITCH', 'UserProfile', found.id, `Changement de rôle vers ${found.fullName}`);
+    this.addAuditEntry(found.id, found.fullName, found.roleCode, 'USER_SWITCH', 'UserProfile', found.id, `Connexion/Changement de rôle vers ${found.fullName}`);
     return found;
+  }
+
+  /** Synchronise le profil Auth Supabase dans le store (pont de transition). */
+  static syncAuthProfile(user: UserProfile): void {
+    this.setStored(STORAGE_KEY_USER, user);
+    const list = this.getUsers();
+    const index = list.findIndex((u) => u.id === user.id || u.email === user.email);
+    if (index >= 0) {
+      list[index] = { ...list[index], ...user };
+    } else {
+      list.unshift(user);
+    }
+    this.setStored(STORAGE_KEY_USERS, list);
   }
 
   // Get all Users (Dynamic Storage)
@@ -240,6 +279,51 @@ export class DfmStore {
     this.setStored(STORAGE_KEY_USERS, list);
     const actor = this.getCurrentUser();
     this.addAuditEntry(actor.id, actor.fullName, actor.roleCode, 'USER_SAVED', 'UserProfile', user.id, `Enregistrement/Modification du compte de ${user.fullName} (${user.roleCode})`);
+    emitAppNotification({
+      title: 'Compte enregistré',
+      message: user.fullName,
+      tone: 'success',
+      href: '/administration',
+    });
+  }
+
+  static updateUserProfile(userId: string, data: Partial<UserProfile>): UserProfile {
+    const list = this.getUsers();
+    const index = list.findIndex(u => u.id === userId);
+    const currentUser = this.getCurrentUser();
+
+    let updated: UserProfile;
+    if (index >= 0) {
+      updated = { ...list[index], ...data };
+      list[index] = updated;
+    } else if (currentUser.id === userId) {
+      updated = { ...currentUser, ...data };
+      list.unshift(updated);
+    } else {
+      throw new Error(`Utilisateur introuvable.`);
+    }
+
+    this.setStored(STORAGE_KEY_USERS, list);
+
+    if (currentUser.id === userId || currentUser.email === updated.email) {
+      this.setStored(STORAGE_KEY_USER, updated);
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('storage'));
+    }
+
+    this.addAuditEntry(
+      currentUser.id,
+      currentUser.fullName,
+      currentUser.roleCode,
+      'USER_PROFILE_UPDATED',
+      'UserProfile',
+      userId,
+      `Mise à jour des informations de profil pour ${updated.fullName}`
+    );
+
+    return updated;
   }
 
   static toggleUserActive(userId: string): void {
@@ -358,70 +442,13 @@ export class DfmStore {
     this.addAuditEntry(currentUser.id, currentUser.fullName, currentUser.roleCode, 'REVOKE_PERMISSION', 'UserPermission', userId, `Permission direct [${permissionCode}] révoquée pour ${userId}`);
   }
 
-  // Check if current user has permission
+  /** Délègue au moteur pur `can()` (DENY > ALLOW > rôle). */
   static hasPermission(user: UserProfile, permissionCode: string): boolean {
-    if (user.roleCode === 'SUPER_ADMIN') return true;
-
-    // 1. Direct permissions check first (ALLOW / DENY)
-    const direct = this.getDirectPermissions(user.id);
-    const directMatch = direct.find(p => p.permissionCode === permissionCode);
-    if (directMatch) {
-      if (directMatch.effect === 'DENY') return false;
-      if (directMatch.effect === 'ALLOW') return true;
-    }
-
-    // 2. Role permissions check
-    const roleMap: Record<string, string[]> = {
-      DIRECTRICE: [
-        'courrier.examiner',
-        'courrier.decider',
-        'courrier.imputer',
-        'courrier.retourner_correction',
-        'courrier.definir_echeance',
-        'courrier.classer_directement',
-        'courrier.reouvrir',
-        'signature.gerer_propre',
-        'signature.appliquer',
-        'dashboard.organisation.lire',
-        'audit.lire',
-      ],
-      DFM_ADJOINT: [
-        'courrier.examiner',
-        'courrier.decider',
-        'courrier.imputer',
-        'courrier.definir_echeance',
-        'signature.gerer_propre',
-        'signature.appliquer',
-        'dashboard.organisation.lire',
-      ],
-      SECRETAIRE_COURRIER: [
-        'courrier.entrant.lire',
-        'courrier.entrant.creer',
-        'courrier.entrant.modifier_brouillon',
-        'courrier.entrant.enregistrer',
-        'courrier.entrant.transmettre_examen',
-        'courrier.sortant.lire',
-        'courrier.sortant.creer',
-        'courrier.sortant.enregistrer',
-        'courrier.sortant.expedier',
-        'affectation.creer',
-        'dashboard.personnel.lire',
-        'dashboard.unite.lire',
-      ],
-      CHEF_UNITE: [
-        'courrier.entrant.lire',
-        'affectation.accuser_reception',
-        'affectation.prendre_en_charge',
-        'affectation.signaler_erreur',
-        'traitement.mettre_a_jour',
-        'traitement.ajouter_document',
-        'traitement.terminer',
-        'dashboard.unite.lire',
-      ],
-    };
-
-    const allowedInRole = roleMap[user.roleCode] || [];
-    return allowedInRole.includes(permissionCode);
+    const direct = [
+      ...this.getDirectPermissions(user.id),
+      ...(user.directPermissions ?? []),
+    ];
+    return can(user, permissionCode, direct);
   }
 
   // Couriers CRUD
@@ -530,6 +557,13 @@ export class DfmStore {
       `Enregistrement du courrier N° ${internalNumber} de ${data.sender}`
     );
 
+    emitAppNotification({
+      title: 'Courrier enregistré',
+      message: `N° ${internalNumber} — ${data.subject}`,
+      tone: 'success',
+      href: '/courriers-entrants',
+    });
+
     return newCourier;
   }
 
@@ -553,6 +587,13 @@ export class DfmStore {
       courier.id,
       `Transmission du courrier ${courier.internalNumber} à l'examen de la Directrice`
     );
+
+    emitAppNotification({
+      title: 'Soumis à l’examen',
+      message: `Le courrier ${courier.internalNumber} est dans la boîte Direction.`,
+      tone: 'info',
+      href: '/a-examiner',
+    });
 
     return courier;
   }
@@ -656,6 +697,13 @@ export class DfmStore {
       `Décision ${decisionData.decisionType} enregistrée par ${currentUser.fullName} pour ${courier.internalNumber}`
     );
 
+    emitAppNotification({
+      title: 'Décision enregistrée',
+      message: `${decisionData.decisionType} — ${courier.internalNumber}`,
+      tone: 'success',
+      href: '/affectations',
+    });
+
     return courier;
   }
 
@@ -695,6 +743,16 @@ export class DfmStore {
           assignmentId,
           `Accusé de réception/prise en charge [${status}] par ${currentUser.fullName}`
         );
+
+        emitAppNotification({
+          title:
+            status === 'REJETEE_ERREUR'
+              ? 'Erreur d’affectation signalée'
+              : 'Affectation prise en charge',
+          message: `Courrier ${c.internalNumber}`,
+          tone: status === 'REJETEE_ERREUR' ? 'warning' : 'success',
+          href: '/affectations',
+        });
         break;
       }
     }
@@ -754,6 +812,13 @@ export class DfmStore {
           assignmentId,
           `Traitement finalisé par l'unité avec la note: ${notes}`
         );
+
+        emitAppNotification({
+          title: 'Traitement terminé',
+          message: `Courrier ${c.internalNumber} — tâche clôturée.`,
+          tone: 'success',
+          href: '/affectations',
+        });
         break;
       }
     }
@@ -812,5 +877,18 @@ export class DfmStore {
       timestamp: new Date().toISOString(),
     });
     this.setStored(STORAGE_KEY_AUDIT, logs);
+  }
+
+  // Organization Config
+  static getOrgConfig(): OrgConfig {
+    return this.getStored<OrgConfig>(STORAGE_KEY_ORG, DEFAULT_ORG_CONFIG);
+  }
+
+  static saveOrgConfig(config: OrgConfig): OrgConfig {
+    this.setStored(STORAGE_KEY_ORG, config);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('storage'));
+    }
+    return config;
   }
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { DfmStore } from '@/lib/mock-store';
+import { DfmStore, OrgConfig } from '@/lib/mock-store';
 import { UserProfile, OrganizationalUnit, DocumentTypeConfig, PriorityLevel, FicheInstructionCode } from '@/lib/types';
 import { FICHE_INSTRUCTIONS } from '@/lib/constants';
 import {
@@ -9,22 +9,29 @@ import {
   Building2,
   GitMerge,
   Plus,
-  CheckCircle2,
   Layers,
   Trash2,
   Edit2,
   X,
   AlertCircle,
   Save,
-  Check,
-  FileText,
-  Clock,
-  Tag
+  Upload,
+  CheckCircle2,
+  Image as ImageIcon
 } from 'lucide-react';
+import { WorkflowConfigPanel } from '@/components/configuration/WorkflowConfigPanel';
+import { isSupabaseDataMode } from '@/lib/data-mode';
 
 export default function ConfigurationPage() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
-  const [activeTab, setActiveTab] = useState<'ORGANIGRAMME' | 'TYPES' | 'WORKFLOWS'>('ORGANIGRAMME');
+  const [activeTab, setActiveTab] = useState<'ORGANISME' | 'ORGANIGRAMME' | 'TYPES' | 'WORKFLOWS'>('ORGANISME');
+
+  // Organization Config State
+  const [orgConfig, setOrgConfig] = useState<OrgConfig>(DfmStore.getOrgConfig());
+  const [orgName, setOrgName] = useState(orgConfig.name);
+  const [orgSubtitle, setOrgSubtitle] = useState(orgConfig.subtitle);
+  const [orgLogoUrl, setOrgLogoUrl] = useState(orgConfig.logoUrl);
+  const [orgSuccessMessage, setOrgSuccessMessage] = useState<string | null>(null);
 
   // Dynamic Units State
   const [units, setUnits] = useState<OrganizationalUnit[]>([]);
@@ -58,11 +65,38 @@ export default function ConfigurationPage() {
       setCurrentUser(DfmStore.getCurrentUser());
       setUnits(DfmStore.getUnits());
       setDocConfigs(DfmStore.getDocumentTypeConfigs());
+      const cfg = DfmStore.getOrgConfig();
+      setOrgConfig(cfg);
+      setOrgName(cfg.name);
+      setOrgSubtitle(cfg.subtitle);
+      setOrgLogoUrl(cfg.logoUrl);
     }, 0);
     return () => clearTimeout(timer);
   }, []);
 
-  const activeUser = currentUser || DfmStore.getInitialUser();
+  const handleSaveOrgConfig = (e: React.FormEvent) => {
+    e.preventDefault();
+    const updated: OrgConfig = {
+      name: orgName.trim() || 'Direction des Finances et du Matériel',
+      subtitle: orgSubtitle.trim() || 'MTFPDS - République du Mali',
+      logoUrl: orgLogoUrl.trim(),
+    };
+    DfmStore.saveOrgConfig(updated);
+    setOrgConfig(updated);
+    setOrgSuccessMessage('L\'identité et le logo de l\'organisme ont été mis à jour avec succès dans la sidebar !');
+    setTimeout(() => setOrgSuccessMessage(null), 4000);
+  };
+
+  const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setOrgLogoUrl(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
 
   // Handlers for Units
   const handleOpenUnitModal = (unitToEdit?: OrganizationalUnit) => {
@@ -178,26 +212,26 @@ export default function ConfigurationPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto pb-10 animate-fade-in font-sans">
       {/* Header Banner */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center space-x-2 text-[#EC4887] text-xs font-semibold">
-            <Sliders className="w-4 h-4 text-[#6971B0]" />
-            <span>Référentiel Métier DFM-MTFPDS</span>
+          <div className="flex items-center space-x-2 text-[rgb(79,70,229)] text-xs font-semibold">
+            <Sliders className="w-4 h-4 text-[rgb(79,70,229)]" />
+            <span>Référentiel & Configuration Système DFM</span>
           </div>
-          <h1 className="text-xl font-bold text-[#2F3A4C] tracking-tight mt-1">
-            Configuration des Unités, Types & Workflows
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight mt-1">
+            Configuration Générale & Logo de l&apos;Organisme
           </h1>
-          <p className="text-slate-500 text-xs mt-0.5">
-            Gestion dynamique de l&apos;organigramme de la DFM, des types de dossiers et des circuits de traitement.
+          <p className="text-slate-500 text-xs mt-0.5 font-normal">
+            Personnalisez le nom et le logo de l&apos;entreprise/direction, l&apos;organigramme et les règles de traitement.
           </p>
         </div>
 
         {activeTab === 'ORGANIGRAMME' && (
           <button
             onClick={() => handleOpenUnitModal()}
-            className="px-4 py-2 bg-[#EC4887] hover:bg-pink-600 text-white font-semibold text-xs rounded-xl shadow-md transition-all flex items-center space-x-2 shrink-0"
+            className="px-4 py-2.5 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white font-bold text-xs rounded-xl shadow-2xs transition-all flex items-center space-x-2 shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>Nouvelle Unité</span>
@@ -206,12 +240,23 @@ export default function ConfigurationPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center space-x-2 border-b border-slate-200/80 pb-2 text-xs font-semibold">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2 text-xs font-bold">
+        <button
+          onClick={() => setActiveTab('ORGANISME')}
+          className={`px-4 py-2 rounded-xl transition-all ${
+            activeTab === 'ORGANISME'
+              ? 'bg-[rgb(79,70,229)] text-white shadow-2xs'
+              : 'bg-white text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Logo & Identité Organisme
+        </button>
+
         <button
           onClick={() => setActiveTab('ORGANIGRAMME')}
           className={`px-4 py-2 rounded-xl transition-all ${
             activeTab === 'ORGANIGRAMME'
-              ? 'bg-[#2F3A4C] text-white shadow-xs'
+              ? 'bg-slate-900 text-white shadow-2xs'
               : 'bg-white text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -222,7 +267,7 @@ export default function ConfigurationPage() {
           onClick={() => setActiveTab('TYPES')}
           className={`px-4 py-2 rounded-xl transition-all ${
             activeTab === 'TYPES'
-              ? 'bg-[#6971B0] text-white shadow-xs'
+              ? 'bg-slate-900 text-white shadow-2xs'
               : 'bg-white text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -233,20 +278,129 @@ export default function ConfigurationPage() {
           onClick={() => setActiveTab('WORKFLOWS')}
           className={`px-4 py-2 rounded-xl transition-all ${
             activeTab === 'WORKFLOWS'
-              ? 'bg-[#EC4887] text-white shadow-xs'
+              ? 'bg-slate-900 text-white shadow-2xs'
               : 'bg-white text-slate-600 hover:bg-slate-100'
           }`}
         >
-          Moteur de Workflows Versionnés
+          Moteur de Workflows
         </button>
       </div>
 
+      {/* Tab 0: Logo & Identity Config */}
+      {activeTab === 'ORGANISME' && (
+        <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-2xs space-y-6">
+          <div className="border-b border-slate-100 pb-3">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+              <Building2 className="w-4 h-4 text-[rgb(79,70,229)]" />
+              <span>Identité Visuelle & Intitulé de l&apos;Organisme</span>
+            </h2>
+            <p className="text-slate-500 text-xs mt-0.5 font-normal">
+              Les modifications apportées ici s&apos;affichent immédiatement dans le header de la Sidebar pour tous les utilisateurs.
+            </p>
+          </div>
+
+          {orgSuccessMessage && (
+            <div className="p-4 bg-emerald-50 text-emerald-800 text-xs rounded-2xl border border-emerald-200 flex items-center space-x-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{orgSuccessMessage}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSaveOrgConfig} className="space-y-5 text-xs max-w-2xl">
+            <div className="space-y-1.5">
+              <label className="font-bold text-slate-800 block">Nom de la Direction / Entreprise / Organisme *</label>
+              <input
+                type="text"
+                required
+                value={orgName}
+                onChange={(e) => setOrgName(e.target.value)}
+                placeholder="Ex: Direction des Finances et du Matériel"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-bold text-slate-800 block">Sous-titre / Ministère de tutelle</label>
+              <input
+                type="text"
+                value={orgSubtitle}
+                onChange={(e) => setOrgSubtitle(e.target.value)}
+                placeholder="Ex: MTFPDS - République du Mali"
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="font-bold text-slate-800 block">Logo Officiel de l&apos;Organisme</label>
+
+              {/* Logo Preview Box */}
+              <div className="flex items-center space-x-4 p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
+                <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 flex items-center justify-center p-2 shrink-0 shadow-2xs overflow-hidden">
+                  {orgLogoUrl ? (
+                    <img src={orgLogoUrl} alt="Aperçu Logo" className="w-full h-full object-contain" />
+                  ) : (
+                    <Building2 className="w-8 h-8 text-[rgb(79,70,229)]" />
+                  )}
+                </div>
+
+                <div className="space-y-2 flex-1 min-w-0">
+                  <span className="text-xs font-semibold text-slate-700 block">Aperçu du logo actuel</span>
+                  <div className="flex items-center space-x-2">
+                    <label className="cursor-pointer inline-flex items-center space-x-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 shadow-2xs transition-colors">
+                      <Upload className="w-3.5 h-3.5 text-[rgb(79,70,229)]" />
+                      <span>Importer une image (PNG/SVG)</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleLogoFileChange}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {orgLogoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setOrgLogoUrl('')}
+                        className="px-3 py-1.5 text-xs text-red-600 hover:bg-red-50 rounded-xl font-semibold transition-colors"
+                      >
+                        Réinitialiser
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-1">
+                <span className="text-[11px] text-slate-400 font-medium block">Ou collez directement l&apos;URL web du logo :</span>
+                <input
+                  type="url"
+                  value={orgLogoUrl}
+                  onChange={(e) => setOrgLogoUrl(e.target.value)}
+                  placeholder="https://exemple.com/logo-dfm.png"
+                  className="w-full mt-1 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100">
+              <button
+                type="submit"
+                className="px-6 py-2.5 rounded-xl bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white font-bold text-xs shadow-2xs transition-all inline-flex items-center space-x-2"
+              >
+                <Save className="w-4 h-4" />
+                <span>Enregistrer les modifications de l&apos;Organisme</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Tab 1: Organigramme Tree & Dynamic Unit Management */}
       {activeTab === 'ORGANIGRAMME' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-4">
+        <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-2xs space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h2 className="text-sm font-bold text-[#2F3A4C] flex items-center space-x-2">
-              <Building2 className="w-4 h-4 text-[#6971B0]" />
+            <h2 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+              <Building2 className="w-4 h-4 text-[rgb(79,70,229)]" />
               <span>Hiérarchie des Directions, Divisions & Sections DFM</span>
             </h2>
             <span className="text-xs text-slate-400">Arborescence administrable en temps réel</span>
@@ -256,19 +410,19 @@ export default function ConfigurationPage() {
             {units.map((unit) => (
               <div
                 key={unit.id}
-                className="p-4 bg-[#F6E6EF]/30 rounded-xl border border-slate-200/90 space-y-2 hover:border-[#6971B0] transition-colors relative group"
+                className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200 space-y-2 hover:border-[rgb(79,70,229)] transition-colors relative group"
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-bold text-[#EC4887] bg-[#F6E6EF] px-2 py-0.5 rounded">
+                  <span className="font-mono text-[10px] font-bold text-[rgb(79,70,229)] bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
                     {unit.code}
                   </span>
                   <div className="flex items-center space-x-2">
-                    <span className="text-[10px] font-bold text-[#2F3A4C] bg-slate-100 px-2 py-0.5 rounded">
+                    <span className="text-[10px] font-bold text-slate-700 bg-slate-200/70 px-2 py-0.5 rounded">
                       {unit.type}
                     </span>
                     <button
                       onClick={() => handleOpenUnitModal(unit)}
-                      className="p-1 text-slate-400 hover:text-[#6971B0] transition-colors"
+                      className="p-1 text-slate-400 hover:text-[rgb(79,70,229)] transition-colors"
                       title="Modifier"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
@@ -285,7 +439,7 @@ export default function ConfigurationPage() {
                   </div>
                 </div>
 
-                <h3 className="font-bold text-[#2F3A4C] leading-snug">{unit.name}</h3>
+                <h3 className="font-bold text-slate-900 leading-snug">{unit.name}</h3>
                 {unit.parentId && (
                   <p className="text-[11px] text-slate-500 italic">Unité Parente: {unit.parentId}</p>
                 )}
@@ -297,12 +451,12 @@ export default function ConfigurationPage() {
 
       {/* Modal Form: Add/Edit Unit */}
       {showUnitModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 space-y-5">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h2 className="text-sm font-bold text-[#2F3A4C] flex items-center space-x-2">
-                <Building2 className="w-4 h-4 text-[#EC4887]" />
-                <span>{editingUnit ? 'Modifier l\'Unité Organisational' : 'Créer une Nouvelle Unité'}</span>
+              <h2 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+                <Building2 className="w-4 h-4 text-[rgb(79,70,229)]" />
+                <span>{editingUnit ? 'Modifier l\'Unité Organisationnelle' : 'Créer une Nouvelle Unité'}</span>
               </h2>
               <button onClick={() => setShowUnitModal(false)} className="p-1 text-slate-400 hover:text-slate-600">
                 <X className="w-4 h-4" />
@@ -319,23 +473,23 @@ export default function ConfigurationPage() {
             <form onSubmit={handleSaveUnit} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Code Unité (Regex: A-Z, 2-12 char)</label>
+                  <label className="block font-semibold text-slate-800 mb-1">Code Unité (ex: DIV_FIN)</label>
                   <input
                     type="text"
                     required
                     value={unitCode}
                     onChange={(e) => setUnitCode(e.target.value.toUpperCase())}
                     placeholder="ex: DIV_FIN"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0] uppercase font-mono"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)] uppercase font-mono"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Type d&apos;Unité</label>
+                  <label className="block font-semibold text-slate-800 mb-1">Type d&apos;Unité</label>
                   <select
                     value={unitType}
                     onChange={(e) => setUnitType(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
                   >
                     <option value="DIRECTION">DIRECTION</option>
                     <option value="DIVISION">DIVISION</option>
@@ -348,23 +502,23 @@ export default function ConfigurationPage() {
               </div>
 
               <div>
-                <label className="block font-semibold text-[#2F3A4C] mb-1">Nom / Libellé Complet de l&apos;Unité</label>
+                <label className="block font-semibold text-slate-800 mb-1">Nom / Libellé Complet de l&apos;Unité</label>
                 <input
                   type="text"
                   required
                   value={unitName}
                   onChange={(e) => setUnitName(e.target.value)}
                   placeholder="ex: Division des Finances et de la Comptabilité"
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-[#2F3A4C] mb-1">Unité Parente (Rattachement Hiérarchique)</label>
+                <label className="block font-semibold text-slate-800 mb-1">Unité Parente (Rattachement Hiérarchique)</label>
                 <select
                   value={unitParentId}
                   onChange={(e) => setUnitParentId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
                 >
                   <option value="">Aucune (Sommet Hiérarchique)</option>
                   {units.filter(u => u.id !== editingUnit?.id).map((u) => (
@@ -383,7 +537,7 @@ export default function ConfigurationPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#EC4887] hover:bg-pink-600 text-white font-semibold rounded-xl shadow-md transition-all flex items-center space-x-1.5"
+                  className="px-5 py-2 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white font-bold rounded-xl shadow-2xs transition-all flex items-center space-x-1.5"
                 >
                   <Save className="w-4 h-4" />
                   <span>Enregistrer l&apos;Unité</span>
@@ -396,20 +550,20 @@ export default function ConfigurationPage() {
 
       {/* Tab 2: Types de courriers & Traitements Configurable */}
       {activeTab === 'TYPES' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-6 text-xs">
+        <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-2xs space-y-6 text-xs">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
-              <h2 className="text-sm font-bold text-[#2F3A4C] flex items-center space-x-2">
-                <Layers className="w-4 h-4 text-[#6971B0]" />
+              <h2 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+                <Layers className="w-4 h-4 text-[rgb(79,70,229)]" />
                 <span>Configuration Avancée des Types de Documents & Traitements</span>
               </h2>
-              <p className="text-slate-500 text-xs mt-0.5">
+              <p className="text-slate-500 text-xs mt-0.5 font-normal">
                 Définissez les pièces requises, la priorité par défaut, les consignes Fiche et les divisions d&apos;attribution par type.
               </p>
             </div>
             <button
               onClick={() => handleOpenTypeModal()}
-              className="px-4 py-2 bg-[#6971B0] hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md transition-all flex items-center space-x-2 shrink-0"
+              className="px-4 py-2.5 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white font-bold rounded-xl shadow-2xs transition-all flex items-center space-x-2 shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Nouveau Type Configurable</span>
@@ -421,20 +575,20 @@ export default function ConfigurationPage() {
             {docConfigs.map((config) => (
               <div
                 key={config.id}
-                className="p-5 bg-slate-50/80 rounded-2xl border border-slate-200 hover:border-[#6971B0] transition-all space-y-3.5 relative group"
+                className="p-5 bg-slate-50/80 rounded-2xl border border-slate-200 hover:border-[rgb(79,70,229)] transition-all space-y-3.5 relative group"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="font-mono text-[10px] font-bold text-[#6971B0] bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
+                    <span className="font-mono text-[10px] font-bold text-[rgb(79,70,229)] bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
                       {config.code}
                     </span>
-                    <h3 className="text-sm font-bold text-[#2F3A4C] mt-1">{config.name}</h3>
+                    <h3 className="text-sm font-bold text-slate-900 mt-1">{config.name}</h3>
                   </div>
 
                   <div className="flex items-center space-x-1 shrink-0">
                     <button
                       onClick={() => handleOpenTypeModal(config)}
-                      className="p-1.5 text-slate-500 hover:text-[#6971B0] hover:bg-white rounded-lg transition-colors"
+                      className="p-1.5 text-slate-500 hover:text-[rgb(79,70,229)] hover:bg-white rounded-lg transition-colors"
                       title="Modifier"
                     >
                       <Edit2 className="w-4 h-4" />
@@ -452,11 +606,11 @@ export default function ConfigurationPage() {
                 <div className="grid grid-cols-2 gap-2 bg-white p-3 rounded-xl border border-slate-100 text-[11px]">
                   <div>
                     <span className="text-slate-400 font-medium block">Priorité par défaut:</span>
-                    <span className="font-bold text-[#EC4887]">{config.defaultPriority}</span>
+                    <span className="font-bold text-[rgb(79,70,229)]">{config.defaultPriority}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 font-medium block">Circuit Associé:</span>
-                    <span className="font-bold text-[#2F3A4C] truncate block">{config.defaultWorkflowName}</span>
+                    <span className="font-bold text-slate-900 truncate block">{config.defaultWorkflowName}</span>
                   </div>
                 </div>
 
@@ -475,7 +629,7 @@ export default function ConfigurationPage() {
                   <span className="text-slate-400 font-medium text-[10px] uppercase block mb-1">Unité(s) de traitement par défaut:</span>
                   <div className="flex flex-wrap gap-1">
                     {config.defaultUnits.map((uCode) => (
-                      <span key={uCode} className="bg-[#F6E6EF] text-[#EC4887] text-[10px] font-bold px-2 py-0.5 rounded-md">
+                      <span key={uCode} className="bg-indigo-50 text-[rgb(79,70,229)] text-[10px] font-bold px-2 py-0.5 rounded-md border border-indigo-100">
                         {uCode}
                       </span>
                     ))}
@@ -489,11 +643,11 @@ export default function ConfigurationPage() {
 
       {/* Modal Form: Add/Edit Document Type Config */}
       {showTypeModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-xl w-full border border-slate-200 shadow-2xl p-6 space-y-5">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-xl w-full border border-slate-200 shadow-2xl p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h2 className="text-sm font-bold text-[#2F3A4C] flex items-center space-x-2">
-                <Layers className="w-4 h-4 text-[#6971B0]" />
+              <h2 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+                <Layers className="w-4 h-4 text-[rgb(79,70,229)]" />
                 <span>{editingDocConfig ? 'Modifier le Type Configurable' : 'Créer un Nouveau Type de Document'}</span>
               </h2>
               <button onClick={() => setShowTypeModal(false)} className="p-1 text-slate-400 hover:text-slate-600">
@@ -511,36 +665,36 @@ export default function ConfigurationPage() {
             <form onSubmit={handleSaveDocConfig} className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Intitulé du Type</label>
+                  <label className="block font-semibold text-slate-800 mb-1">Intitulé du Type</label>
                   <input
                     type="text"
                     required
                     value={docName}
                     onChange={(e) => setDocName(e.target.value)}
                     placeholder="ex: Demande de Stage, Facture Prestation..."
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Code Technique</label>
+                  <label className="block font-semibold text-slate-800 mb-1">Code Technique</label>
                   <input
                     type="text"
                     value={docCode}
                     onChange={(e) => setDocCode(e.target.value.toUpperCase())}
                     placeholder="ex: STAGE_ACAD"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0] uppercase font-mono"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)] uppercase font-mono"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Priorité par Défaut</label>
+                  <label className="block font-semibold text-slate-800 mb-1">Priorité par Défaut</label>
                   <select
                     value={docPriority}
                     onChange={(e) => setDocPriority(e.target.value as PriorityLevel)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
                   >
                     <option value="NORMALE">NORMALE</option>
                     <option value="URGENT">URGENT</option>
@@ -549,31 +703,31 @@ export default function ConfigurationPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-[#2F3A4C] mb-1">Workflow Associé</label>
+                  <label className="block font-semibold text-slate-800 mb-1">Workflow Associé</label>
                   <input
                     type="text"
                     value={docWorkflow}
                     onChange={(e) => setDocWorkflow(e.target.value)}
                     placeholder="Circuit Standard Général"
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-[#2F3A4C] mb-1">Pièces & Documents Requis (séparés par une virgule)</label>
+                <label className="block font-semibold text-slate-800 mb-1">Pièces & Documents Requis (séparés par une virgule)</label>
                 <input
                   type="text"
                   value={docRequiredDocs}
                   onChange={(e) => setDocRequiredDocs(e.target.value)}
                   placeholder="Lettre de demande, CV des étudiants, Relevé de notes..."
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#6971B0]"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-[#2F3A4C] mb-1">Consignes / Instructions par Défaut</label>
-                <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 max-h-36 overflow-y-auto">
+                <label className="block font-semibold text-slate-800 mb-1">Consignes / Instructions par Défaut</label>
+                <div className="grid grid-cols-2 gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200 max-h-36 overflow-y-auto">
                   {FICHE_INSTRUCTIONS.map((inst) => {
                     const isSelected = docInstructions.includes(inst.code);
                     return (
@@ -588,7 +742,7 @@ export default function ConfigurationPage() {
                               setDocInstructions([...docInstructions, inst.code]);
                             }
                           }}
-                          className="rounded text-[#6971B0] focus:ring-[#6971B0]"
+                          className="rounded text-[rgb(79,70,229)] focus:ring-[rgb(79,70,229)]"
                         />
                         <span className="truncate">{inst.label}</span>
                       </label>
@@ -607,7 +761,7 @@ export default function ConfigurationPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-[#6971B0] hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-md transition-all flex items-center space-x-1.5"
+                  className="px-5 py-2 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white font-bold rounded-xl shadow-2xs transition-all flex items-center space-x-1.5"
                 >
                   <Save className="w-4 h-4" />
                   <span>Enregistrer la Configuration</span>
@@ -620,48 +774,17 @@ export default function ConfigurationPage() {
 
       {/* Tab 3: Workflows */}
       {activeTab === 'WORKFLOWS' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-2xs space-y-4 text-xs">
+        <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-2xs space-y-4 text-xs">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h2 className="text-sm font-bold text-[#2F3A4C] flex items-center space-x-2">
-              <GitMerge className="w-4 h-4 text-[#EC4887]" />
-              <span>Circuits de Workflows Publiés & Versionnés</span>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
+              <GitMerge className="w-4 h-4 text-[rgb(79,70,229)]" />
+              <span>Circuits de Workflows — Configuration</span>
             </h2>
             <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-              Moteur V1 - Strictes Règles Métier
+              {isSupabaseDataMode() ? 'Supabase · versionné' : 'Mode mock'}
             </span>
           </div>
-
-          <div className="space-y-4">
-            <div className="p-4 bg-purple-50/60 rounded-2xl border border-purple-200 space-y-3">
-              <span className="font-bold text-purple-950 block text-xs">Circuit Standard Général - Courrier Entrant DFM (v1.0)</span>
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-purple-900">
-                <span className="bg-white p-2 rounded-lg border border-purple-200 shadow-2xs font-semibold">1. Enregistrement Secrétariat</span>
-                <span>➔</span>
-                <span className="bg-white p-2 rounded-lg border border-purple-200 shadow-2xs font-semibold">2. Examen Directrice DFM</span>
-                <span>➔</span>
-                <span className="bg-white p-2 rounded-lg border border-purple-200 shadow-2xs font-semibold">3. Imputation Unités</span>
-                <span>➔</span>
-                <span className="bg-white p-2 rounded-lg border border-purple-200 shadow-2xs font-semibold">4. Exécution & Compte-rendu</span>
-                <span>➔</span>
-                <span className="bg-white p-2 rounded-lg border border-purple-200 shadow-2xs font-semibold">5. Clôture & Archivage</span>
-              </div>
-            </div>
-
-            <div className="p-4 bg-pink-50/60 rounded-2xl border border-pink-200 space-y-3">
-              <span className="font-bold text-pink-950 block text-xs">Circuit Spécifique - Demande de Stage (v1.0)</span>
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-pink-900">
-                <span className="bg-white p-2 rounded-lg border border-pink-200 shadow-2xs font-semibold">1. Saisie USJPB / Secrétariat</span>
-                <span>➔</span>
-                <span className="bg-white p-2 rounded-lg border border-pink-200 shadow-2xs font-semibold">2. Examen & Accord Directrice</span>
-                <span>➔</span>
-                <span className="bg-white p-2 rounded-lg border border-pink-200 shadow-2xs font-semibold">3. Signature Numérique Accord</span>
-                <span>➔</span>
-                <span className="bg-white p-2 rounded-lg border border-pink-200 shadow-2xs font-semibold">4. Planning Stage Secrétariat</span>
-                <span>➔</span>
-                <span className="bg-white p-2 rounded-lg border border-pink-200 shadow-2xs font-semibold">5. Insertion Unité d&apos;Accueil</span>
-              </div>
-            </div>
-          </div>
+          <WorkflowConfigPanel />
         </div>
       )}
     </div>

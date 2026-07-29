@@ -3,8 +3,11 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { DfmStore } from '@/lib/mock-store';
-import { Courier, UserProfile } from '@/lib/types';
+import { DfmStore, OrgConfig } from '@/lib/mock-store';
+import { Courier } from '@/lib/types';
+import { roleLabel } from '@/lib/role-labels';
+import { useAuth, useCurrentUser } from '@/contexts/AuthContext';
+import { DFM_DATA_CHANGED_EVENT } from '@/lib/notify-bus';
 import {
   LayoutDashboard,
   Inbox,
@@ -17,8 +20,12 @@ import {
   ChevronLeft,
   ChevronRight,
   FilePlus,
+  LogOut,
   Building2,
-  BookOpen
+  Bell,
+  Search,
+  Clock,
+  Archive
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -35,140 +42,128 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const pathname = usePathname();
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const activeUser = useCurrentUser();
+  const { authEnabled, sessionUser, signOut } = useAuth();
   const [allCouriers, setAllCouriers] = useState<Courier[]>([]);
+  const [orgConfig, setOrgConfig] = useState<OrgConfig>(DfmStore.getOrgConfig());
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setCurrentUser(DfmStore.getCurrentUser());
+    const refresh = () => {
       setAllCouriers(DfmStore.getCouriers());
-    }, 0);
-
-    const handleStorageChange = () => {
-      setCurrentUser(DfmStore.getCurrentUser());
-      setAllCouriers(DfmStore.getCouriers());
+      setOrgConfig(DfmStore.getOrgConfig());
     };
 
-    window.addEventListener('storage', handleStorageChange);
+    const timer = setTimeout(refresh, 0);
+
+    window.addEventListener('storage', refresh);
+    window.addEventListener(DFM_DATA_CHANGED_EVENT, refresh);
     return () => {
       clearTimeout(timer);
-      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener(DFM_DATA_CHANGED_EVENT, refresh);
     };
   }, [pathname]);
 
-  const activeUser = currentUser || DfmStore.getInitialUser();
+  const handleLogout = () => {
+    if (authEnabled && sessionUser) {
+      void signOut();
+      return;
+    }
+    DfmStore.logout();
+  };
+
   const pendingReviewCount = allCouriers.filter(c => c.status === 'A_EXAMINER').length;
   const pendingUnitCount = allCouriers.filter(c => c.status === 'IMPUTE' || c.status === 'EN_TRAITEMENT').length;
 
+  // Single continuous menu items list without section delimiters
   const navItems = [
+    { title: 'Tableau de bord', href: '/', icon: LayoutDashboard, show: true },
     {
-      title: 'Tableau de bord',
-      href: '/',
-      icon: LayoutDashboard,
-      show: true,
-    },
-    {
-      title: 'Enregistrer un courrier',
+      title: 'Enregistrer courrier',
       href: '/courriers-entrants/nouveau',
       icon: FilePlus,
       show: DfmStore.hasPermission(activeUser, 'courrier.entrant.creer'),
     },
-    {
-      title: 'Courriers Entrants',
-      href: '/courriers-entrants',
-      icon: Inbox,
-      show: true,
-    },
+    { title: 'Courriers Entrants', href: '/courriers-entrants', icon: Inbox, show: true },
     {
       title: 'À Examiner (Direction)',
       href: '/a-examiner',
       icon: FileCheck,
       badge: pendingReviewCount > 0 ? pendingReviewCount : undefined,
-      badgeColor: 'bg-pink-500 text-white',
       show: DfmStore.hasPermission(activeUser, 'courrier.examiner'),
     },
     {
-      title: 'Mes Affectations (Unités)',
+      title: 'Mes Affectations',
       href: '/affectations',
       icon: CheckSquare,
       badge: pendingUnitCount > 0 ? pendingUnitCount : undefined,
-      badgeColor: 'bg-amber-500 text-white',
       show: true,
     },
+    { title: 'Courriers Sortants', href: '/courriers-sortants', icon: Send, show: true },
+    { title: 'Recherche', href: '/recherche', icon: Search, show: true },
+    { title: 'Échéances', href: '/echeances', icon: Clock, show: true },
+    { title: 'Archives', href: '/archives', icon: Archive, show: true },
+    { title: 'Notifications', href: '/notifications', icon: Bell, show: true },
     {
-      title: 'Courriers Sortants',
-      href: '/courriers-sortants',
-      icon: Send,
-      show: true,
-    },
-    {
-      title: 'Administration accès & RBAC',
+      title: 'Administration',
       href: '/administration',
       icon: ShieldAlert,
-      show: activeUser.roleCode === 'SUPER_ADMIN' || DfmStore.hasPermission(activeUser, 'utilisateur.lire'),
+      show: DfmStore.hasPermission(activeUser, 'utilisateur.lire'),
     },
     {
-      title: 'Configuration Workflows',
+      title: 'Configuration',
       href: '/configuration',
       icon: Sliders,
-      show: activeUser.roleCode === 'SUPER_ADMIN' || activeUser.roleCode === 'DIRECTRICE',
+      show:
+        DfmStore.hasPermission(activeUser, 'type_courrier.gerer') ||
+        DfmStore.hasPermission(activeUser, 'workflow.gerer') ||
+        DfmStore.hasPermission(activeUser, 'dashboard.organisation.lire'),
     },
-    {
-      title: 'Profil & Signature',
-      href: '/parametres/profil',
-      icon: UserCheck2,
-      show: true,
-    },
+    { title: 'Mon Profil', href: '/parametres/profil', icon: UserCheck2, show: true },
   ];
 
+  const visibleNavItems = navItems.filter(i => i.show);
+
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#1E293B] text-slate-100 border-r border-slate-700/80 shadow-2xl transition-all duration-300">
-      {/* Brand Header */}
-      <div className={`h-16 flex items-center justify-between px-4 bg-[#0F172A] border-b border-slate-700/80 shrink-0 ${collapsed ? 'justify-center' : ''}`}>
-        <div className="flex items-center space-x-3 overflow-hidden">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#EC4887] to-[#6971B0] flex items-center justify-center font-bold text-white shadow-md shrink-0">
-            <span className="text-xs font-mono font-extrabold tracking-tight">DFM</span>
-          </div>
+    <div className="flex flex-col h-full bg-white text-slate-700 border-r border-slate-200/90 shadow-2xs transition-all duration-300 w-full font-sans">
+      {/* Brand & Logo Header (Light styling, NO black background) */}
+      <div className={`h-16 flex items-center justify-between px-4 border-b border-slate-100 shrink-0 ${collapsed ? 'justify-center' : ''}`}>
+        <div className="flex items-center space-x-2.5 overflow-hidden">
+          {orgConfig.logoUrl ? (
+            <img
+              src={orgConfig.logoUrl}
+              alt="Logo Organisme"
+              className="w-8 h-8 rounded-xl object-contain shrink-0 border border-slate-200"
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 text-[rgb(79,70,229)] flex items-center justify-center font-extrabold text-xs shrink-0 shadow-2xs">
+              <Building2 className="w-4 h-4 text-[rgb(79,70,229)]" />
+            </div>
+          )}
           {!collapsed && (
             <div className="flex flex-col min-w-0">
-              <span className="font-extrabold text-sm tracking-tight text-white truncate">DFM Courrier</span>
-              <span className="text-[10px] text-pink-300/90 font-medium truncate">MTFPDS • République du Mali</span>
+              <span className="font-extrabold text-xs tracking-tight text-slate-900 truncate" title={orgConfig.name}>
+                {orgConfig.name}
+              </span>
+              <span className="text-[10px] text-slate-400 font-medium truncate" title={orgConfig.subtitle}>
+                {orgConfig.subtitle}
+              </span>
             </div>
           )}
         </div>
 
         <button
           onClick={onToggleCollapse}
-          className="hidden md:flex p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+          className="hidden md:flex p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
           title={collapsed ? "Déployer le menu" : "Réduire le menu"}
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
       </div>
 
-      {/* User Context Summary */}
-      {currentUser && !collapsed && (
-        <div className="px-3.5 py-2.5 mx-3 my-3 bg-[#0F172A]/70 border border-slate-700/70 rounded-xl flex items-center space-x-3 shrink-0">
-          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#6971B0] to-[#EC4887] text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
-            {currentUser.fullName.charAt(0)}
-          </div>
-          <div className="flex flex-col min-w-0">
-            <span className="text-xs font-bold text-slate-100 truncate">{currentUser.fullName}</span>
-            <span className="text-[10px] text-pink-400 font-mono font-extrabold truncate">{currentUser.roleCode}</span>
-          </div>
-        </div>
-      )}
-
-      {/* Section Header */}
-      {!collapsed && (
-        <div className="px-4 pt-2 pb-1 text-[10px] font-extrabold text-slate-400 uppercase tracking-widest shrink-0">
-          Navigation
-        </div>
-      )}
-
-      {/* Nav List */}
-      <nav className="flex-1 px-2.5 py-1 space-y-1.5 overflow-y-auto">
-        {navItems.filter(item => item.show).map((item) => {
+      {/* Single Continuous Navigation List */}
+      <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
+        {visibleNavItems.map((item) => {
           const isActive = pathname === item.href;
           const Icon = item.icon;
 
@@ -177,26 +172,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={item.href}
               href={item.href}
               onClick={onCloseMobile}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all group relative ${
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs transition-all group relative ${
                 isActive
-                  ? 'bg-gradient-to-r from-[#6971B0] to-[#5AA5E4] text-white font-bold shadow-lg shadow-indigo-900/30 border-l-4 border-[#EC4887]'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800/80 hover:border-l-2 hover:border-[#EC4887]/60'
+                  ? 'bg-[rgb(79,70,229)] text-white font-bold shadow-2xs'
+                  : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100/80 font-medium'
               } ${collapsed ? 'justify-center px-0' : ''}`}
             >
-              <Icon className={`w-4 h-4 shrink-0 transition-colors ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-[#EC4887]'}`} />
-              
+              <Icon className={`w-4 h-4 shrink-0 transition-colors ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-700'}`} />
+
               {!collapsed && (
                 <span className="truncate flex-1">{item.title}</span>
               )}
 
               {item.badge !== undefined && !collapsed && (
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.badgeColor}`}>
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-[rgb(79,70,229)] border border-indigo-100'
+                }`}>
                   {item.badge}
                 </span>
               )}
 
               {collapsed && (
-                <div className="absolute left-full ml-3 px-3 py-1.5 bg-[#0F172A] text-white text-xs rounded-lg shadow-2xl opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap border border-slate-700 font-medium">
+                <div className="absolute left-full ml-3 px-3 py-1.5 bg-slate-900 text-white text-xs rounded-lg shadow-xl opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap font-medium">
                   {item.title}
                 </div>
               )}
@@ -205,21 +202,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </nav>
 
-      {/* Footer Progress & Info */}
-      <div className="p-3 border-t border-slate-700/80 bg-[#0F172A] text-[11px] text-slate-300 shrink-0">
+      {/* Clean User Profile & Logout Footer (Light Background, NO black boxes) */}
+      <div className="p-3 border-t border-slate-100 bg-slate-50/50 text-xs shrink-0">
         {!collapsed ? (
-          <div className="bg-[#1E293B] rounded-xl p-3 border border-slate-700/80">
-            <p className="text-[10px] uppercase font-bold text-pink-400 tracking-wider mb-1">DFM - MTFPDS</p>
-            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-              <div className="bg-gradient-to-r from-[#EC4887] to-[#5AA5E4] h-1.5 rounded-full w-full" />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 text-[rgb(79,70,229)] font-extrabold flex items-center justify-center text-xs shrink-0">
+                {activeUser.fullName.charAt(0)}
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="font-bold text-slate-900 text-xs truncate">{activeUser.fullName}</span>
+              </div>
             </div>
-            <p className="text-[10px] text-slate-400 mt-2 flex items-center justify-between font-medium">
-              <span>Sécurité RLS & Audit</span>
-              <span className="text-[#5AA5E4] font-mono font-bold">v1.1.0</span>
-            </p>
+
+            <button
+              onClick={handleLogout}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
+              title="Se déconnecter"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
         ) : (
-          <BookOpen className="w-4 h-4 mx-auto text-slate-400" />
+          <button
+            onClick={handleLogout}
+            className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center mx-auto text-slate-500 hover:text-red-600 transition-colors"
+            title="Se Déconnecter"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         )}
       </div>
     </div>
@@ -227,10 +238,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop Sidebar */}
+      {/* Desktop Sidebar (Compact width w-60) */}
       <aside
         className={`hidden md:block h-screen sticky top-0 shrink-0 transition-all duration-300 z-30 ${
-          collapsed ? 'w-20' : 'w-72'
+          collapsed ? 'w-[90px]' : 'w-60'
         }`}
       >
         {sidebarContent}
@@ -239,8 +250,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mobile Drawer Overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs" onClick={onCloseMobile} />
-          <div className="relative w-72 h-full bg-[#2F3A4C] z-10">
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={onCloseMobile} />
+          <div className="relative w-60 h-full bg-white z-10">
             {sidebarContent}
           </div>
         </div>
