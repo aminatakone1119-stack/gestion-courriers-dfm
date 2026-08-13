@@ -10,6 +10,8 @@ export type CourierStatus =
   | 'EN_TRAITEMENT'
   | 'RETOUR_SECRETARIAT'
   | 'EN_ATTENTE_SIGNATURE'
+  | 'PRET_EXPEDITION'
+  | 'TRANSMIS_UNITES'
   | 'TERMINE'
   | 'REJETE'
   | 'ARCHIVE';
@@ -112,13 +114,12 @@ export interface Decision {
   id: string;
   courierId: string;
   reviewedBy: string; // User ID
-  reviewerRole: string; // e.g., Directrice, DFM/Adjoint
+  reviewerRole: string;
   decisionType: 'APPROUVE' | 'REJETE' | 'IMPUTE' | 'VISER_SIGNER' | 'CORRECTION_REQUISE' | 'CLASSER_DIRECTEMENT';
   instructions: FicheInstructionCode[];
   assignedUnitIds: string[];
   priority: PriorityLevel;
   deadline?: string;
-  observationDfmAdjoint?: string;
   observationDfm?: string;
   rejectionReason?: string;
   createdAt: string;
@@ -138,18 +139,30 @@ export interface Assignment {
   completedAt?: string;
   rejectionReason?: string;
   notes?: string;
+  instructionActions?: InstructionAction[];
+}
+
+export interface InstructionAction {
+  id: string;
+  instructionCode: FicheInstructionCode;
+  actionLabel: string;
+  requiresReport: boolean;
+  status: 'A_FAIRE' | 'VU' | 'EXECUTEE';
+  result?: string;
+  completedAt?: string;
 }
 
 export interface Courier {
   id: string;
   direction: DirectionType;
-  internalNumber: string; // e.g. "2026/000142/DFM-MTFPDS"
+  internalNumber: string; // e.g. "2026/CE/N°0001/DFM-MTFPDS" or "2026/CS/N°0001/DFM-MTFPDS"
   externalReference?: string; // Expéditeur ref e.g. "N° 104/MTFPDS-SG"
   receptionDate: string; // YYYY-MM-DD
   documentDate: string; // YYYY-MM-DD
   sender: string;
   recipientExternal?: string;
   subject: string;
+  description?: string;
   courierType: string; // e.g. "Demande de stage", "Note de service", "Facture", "Courrier général"
   priority: PriorityLevel;
   confidentiality: 'PUBLIC' | 'RESTREINT' | 'CONFIDENTIEL';

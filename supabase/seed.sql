@@ -2,7 +2,6 @@
 
 insert into public.organizational_units (id, code, name, type, parent_id, active, display_order) values
   ('DFM', 'DFM', 'Direction des Finances et du Matériel (DFM)', 'DIRECTION', null, true, 1),
-  ('DFM_ADJOINT', 'DFM_ADJ', 'Le DFM/Adjoint', 'DIRECTION', 'DFM', true, 2),
   ('SECRETARIAT_COURRIER', 'SEC_COURRIER', 'Secrétariat Général / Service Courrier', 'SECRETARIAT', 'DFM', true, 3),
   ('SECRETARIAT_PARTICULIER', 'SEC_PARTICULIER', 'Secrétariat Particulier', 'SECRETARIAT', 'DFM', true, 4),
   ('DIV_FINANCES', 'DIV_FIN', 'Division des Finances', 'DIVISION', 'DFM', true, 10),
@@ -29,8 +28,8 @@ on conflict (id) do update set
 insert into public.roles (id, code, label, description) values
   ('role-super-admin', 'SUPER_ADMIN', 'Super Administrateur', 'Accès total — création hors UI, max 2'),
   ('role-admin-securite', 'ADMIN_SECURITE', 'Administrateur', 'Gestion des comptes (hors Super Admin)'),
-  ('role-directrice', 'DIRECTRICE', 'Directrice de la DFM', 'Examen, décision, imputation, signature'),
-  ('role-dfm-adjoint', 'DFM_ADJOINT', 'DFM / Adjoint', 'Examen et décision selon délégation'),
+  ('role-directrice', 'DIRECTRICE', 'Directrice de la DFM', 'Direction métier et administration'),
+  ('role-dfm-adjointe', 'DFM_ADJOINTE', 'DFM Adjointe', 'Examen et décision par délégation'),
   ('role-secretaire', 'SECRETAIRE_COURRIER', 'Secrétaire / Service Courrier', 'Enregistrement et transmission'),
   ('role-chef-unite', 'CHEF_UNITE', 'Chef de Division / Section', 'Traitement des affectations'),
   ('role-agent-traitement', 'AGENT_TRAITEMENT', 'Agent de traitement', 'Traitement des affectations au sein de l’unité')
@@ -82,18 +81,30 @@ insert into public.permissions (code, domain, action, description) values
 on conflict (code) do update set description = excluded.description;
 
 -- Rattachements rôle → permissions
+delete from public.role_permissions where role_id = 'role-directrice';
 insert into public.role_permissions (role_id, permission_code, default_scope)
 select 'role-directrice', code, 'ORGANIZATION'::public.scope_type
 from public.permissions
+where code in (
+  'courrier.entrant.lire','courrier.examiner','courrier.decider','courrier.imputer','courrier.retourner_correction',
+  'courrier.definir_echeance','courrier.classer_directement','courrier.reouvrir',
+  'signature.gerer_propre','signature.appliquer','dashboard.organisation.lire','audit.lire',
+  'utilisateur.lire','utilisateur.creer','utilisateur.modifier','utilisateur.desactiver',
+  'utilisateur.reinitialiser_mdp','role.lire','role.gerer','permission.attribuer','unite.lire',
+  'unite.gerer','parametre.gerer','type_courrier.gerer','workflow.gerer'
+)
 on conflict do nothing;
 
 insert into public.role_permissions (role_id, permission_code, default_scope)
-select 'role-dfm-adjoint', code, 'ORGANIZATION'::public.scope_type
+select 'role-dfm-adjointe', code, 'ORGANIZATION'::public.scope_type
 from public.permissions
 where code in (
-  'courrier.examiner','courrier.decider','courrier.imputer','courrier.definir_echeance',
-  'signature.gerer_propre','signature.appliquer','dashboard.organisation.lire',
-  'courrier.entrant.lire'
+  'courrier.entrant.lire','courrier.examiner','courrier.decider','courrier.imputer','courrier.retourner_correction',
+  'courrier.definir_echeance','courrier.classer_directement','courrier.reouvrir',
+  'signature.gerer_propre','signature.appliquer','dashboard.organisation.lire','audit.lire',
+  'utilisateur.lire','utilisateur.creer','utilisateur.modifier','utilisateur.desactiver',
+  'utilisateur.reinitialiser_mdp','role.lire','role.gerer','permission.attribuer','unite.lire',
+  'unite.gerer','parametre.gerer','type_courrier.gerer','workflow.gerer'
 )
 on conflict do nothing;
 
@@ -172,6 +183,6 @@ on conflict (id) do update set name = excluded.name, active = excluded.active;
 
 insert into public.numbering_sequences (sequence_key, year, suffix, next_number, pad_length)
 values
-  ('ENTRANT', extract(year from now())::integer, 'DFM-MTFPDS', 1, 6),
-  ('SORTANT', extract(year from now())::integer, 'DFM-MTFPDS', 1, 6)
+  ('ENTRANT', extract(year from now())::integer, 'DFM-MTFPDS', 1, 4),
+  ('SORTANT', extract(year from now())::integer, 'DFM-MTFPDS', 1, 4)
 on conflict (sequence_key, year) do nothing;

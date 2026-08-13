@@ -1,17 +1,21 @@
 /**
  * Crée les comptes Auth démo + profils + rôles.
- * Usage: yarn db:seed-users
- *
- * Super Admin : m2017koita@gmail.com / Bonjour@1
- * Autres rôles démo : DfmDemo2026!
+ * Usage: npm run db:seed-users
+ * Les mots de passe doivent être fournis via DEMO_USER_PASSWORD et
+ * DEMO_ADMIN_PASSWORD dans .env.local.
  */
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 
 config({ path: '.env.local' });
 
-const DEMO_PASSWORD = 'DfmDemo2026!';
-const ADMIN_PASSWORD = 'Bonjour@1';
+const DEMO_PASSWORD = process.env.DEMO_USER_PASSWORD;
+const ADMIN_PASSWORD = process.env.DEMO_ADMIN_PASSWORD;
+
+if (!DEMO_PASSWORD || !ADMIN_PASSWORD) {
+  console.error('DEMO_USER_PASSWORD et DEMO_ADMIN_PASSWORD sont requis dans .env.local');
+  process.exit(1);
+}
 
 const DEMO_USERS = [
   {

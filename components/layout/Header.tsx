@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useAuth, useCurrentUser } from '@/contexts/AuthContext';
-import { NotificationBellButton } from '@/contexts/NotificationContext';
 import { Menu, Search, User, LogOut, ChevronDown } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
@@ -13,13 +13,14 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
   const activeUser = useCurrentUser();
   const { signOut } = useAuth();
+  const router = useRouter();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (searchQuery.trim()) {
-      window.location.href = `/courriers-entrants?search=${encodeURIComponent(searchQuery.trim())}`;
+      router.push(`/courriers-entrants?search=${encodeURIComponent(searchQuery.trim())}`);
     }
   };
 
@@ -52,8 +53,6 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
       </div>
 
       <div className="flex items-center space-x-3 shrink-0">
-        <NotificationBellButton />
-
         {activeUser && (
           <div className="relative">
             <button
@@ -62,12 +61,10 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
               className="flex items-center space-x-2.5 p-1.5 rounded-xl hover:bg-slate-100 border border-transparent hover:border-slate-200 transition-all cursor-pointer"
             >
               <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 text-[rgb(79,70,229)] flex items-center justify-center font-extrabold text-xs">
-                {activeUser.fullName.charAt(0)}
+                {activeUser.fullName === activeUser.email ? '…' : activeUser.fullName.charAt(0)}
               </div>
               <div className="hidden lg:flex flex-col text-left text-xs">
-                <span className="font-bold text-slate-900 leading-tight max-w-[160px] truncate">
-                  {activeUser.fullName}
-                </span>
+                {activeUser.fullName !== activeUser.email && <span className="font-bold text-slate-900 leading-tight max-w-[160px] truncate">{activeUser.fullName}</span>}
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden lg:block" />
             </button>

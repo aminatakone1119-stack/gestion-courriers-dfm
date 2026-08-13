@@ -1,447 +1,392 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardList,
+  FileCheck,
+  FilePlus,
+  FolderKanban,
+  Inbox,
+  Search,
+  Send,
+  Settings,
+  ShieldCheck,
+  Users,
+} from 'lucide-react';
 import { DfmStore } from '@/lib/mock-store';
 import { listIncomingCouriers, listOutgoingCouriers } from '@/lib/courier-client';
-import { getPilotageStatsAction } from '@/app/actions/pilotage';
 import { isSupabaseDataMode } from '@/lib/data-mode';
-import { Courier } from '@/lib/types';
+import { roleLabel } from '@/lib/role-labels';
+import { useCurrentUser } from '@/contexts/AuthContext';
+import type { Courier } from '@/lib/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PriorityBadge } from '@/components/ui/PriorityBadge';
-import {
-  Inbox,
-  FileCheck,
-  Clock,
-  CheckCircle2,
-  FilePlus,
-  ArrowRight,
-  AlertTriangle,
-  Filter,
-  Activity,
-  Search,
-  Building2,
-  Download,
-  Zap
-} from 'lucide-react';
-import { useCurrentUser } from '@/contexts/AuthContext';
+
+type DashboardCard = {
+  label: string;
+  value: number;
+  icon: typeof Inbox;
+  tone: string;
+  href: string;
+};
+
+type DashboardMetric = {
+  label: string;
+  value: number | string;
+  tone: string;
+};
+
+type QuickAction = {
+  label: string;
+  description: string;
+  href: string;
+  icon: typeof Inbox;
+  show: boolean;
+};
+
+const OPEN_STATUSES = new Set(['ASSIGNEE', 'RECUE', 'EN_COURS']);
+const CLOSED_STATUSES = new Set(['TERMINE', 'ARCHIVE', 'REJETE']);
 
 export default function DashboardPage() {
-  const authUser = useCurrentUser();
+  const activeUser = useCurrentUser();
   const [couriers, setCouriers] = useState<Courier[]>([]);
-  const [stats, setStats] = useState({
-    totalEntrants: 0,
-    totalSortants: 0,
-    pendingReview: 0,
-    inProcessing: 0,
-    completed: 0,
-    rejected: 0,
-    urgentOpen: 0,
-    overdue: 0,
-    archived: 0,
-  });
-  const [activeFilter, setActiveFilter] = useState<'ALL' | 'URGENT' | 'EXAMEN' | 'TRAITEMENT' | 'TERMINE'>('ALL');
-  const [tableSearch, setTableSearch] = useState('');
 
   useEffect(() => {
     const refresh = () => {
       if (isSupabaseDataMode()) {
         void Promise.all([listIncomingCouriers(), listOutgoingCouriers()])
-          .then(([inc, out]) => setCouriers([...inc, ...out]))
+          .then(([incoming, outgoing]) => setCouriers([...incoming, ...outgoing]))
           .catch(() => setCouriers([]));
-        void getPilotageStatsAction().then((res) => {
-          if (res.ok) setStats(res.data);
-        });
         return;
       }
       setCouriers(DfmStore.getCouriers());
     };
-    const timer = setTimeout(refresh, 0);
+
+    const timer = window.setTimeout(refresh, 0);
     window.addEventListener('storage', refresh);
     window.addEventListener('dfm:data-changed', refresh);
     return () => {
-      clearTimeout(timer);
+      window.clearTimeout(timer);
       window.removeEventListener('storage', refresh);
       window.removeEventListener('dfm:data-changed', refresh);
     };
   }, []);
 
-  const activeUser = authUser;
-
-  const totalEntrants = stats.totalEntrants || couriers.filter((c) => c.direction === 'ENTRANT').length;
-  const pendingReview = stats.pendingReview || couriers.filter((c) => c.status === 'A_EXAMINER').length;
-  const inProcessing =
-    stats.inProcessing ||
-    couriers.filter((c) => c.status === 'IMPUTE' || c.status === 'EN_TRAITEMENT').length;
-  const completed = stats.completed || couriers.filter((c) => c.status === 'TERMINE').length;
-  const urgentCount =
-    stats.urgentOpen ||
-    couriers.filter(
-      (c) =>
-        (c.priority === 'URGENTE' || c.priority === 'TRES_URGENTE') && c.status !== 'TERMINE'
+  const incoming = useMemo(() => couriers.filter((courier) => courier.direction === 'ENTRANT'), [couriers]);
+  const outgoing = useMemo(() => couriers.filter((courier) => courier.direction === 'SORTANT'), [couriers]);
+  const toReview = useMemo(() => incoming.filter((courier) => courier.status === 'A_EXAMINER'), [incoming]);
+  const myAssignments = useMemo(
+    () => incoming.filter((courier) => courier.assignments.some(
+      (assignment) => assignment.unitId === activeUser.unitId || assignment.assignedUserId === activeUser.id
+    )),
+    [activeUser.id, activeUser.unitId, incoming]
+  );
+  const openAssignments = useMemo(
+    () => myAssignments.filter((courier) => courier.assignments.some(
+      (assignment) =>
+        (assignment.unitId === activeUser.unitId || assignment.assignedUserId === activeUser.id) &&
+        OPEN_STATUSES.has(assignment.status)
+    )),
+    [activeUser.id, activeUser.unitId, myAssignments]
+  );
+  const urgent = useMemo(
+    () => couriers.filter((courier) =>
+      (courier.priority === 'URGENTE' || courier.priority === 'TRES_URGENTE') && !CLOSED_STATUSES.has(courier.status)
+    ),
+    [couriers]
+  );
+  const late = useMemo(
+    () => couriers.filter((courier) => courier.deadline && courier.deadline < new Date().toISOString().slice(0, 10) && !CLOSED_STATUSES.has(courier.status)),
+    [couriers]
+  );
+  const directionStatistics = useMemo(() => {
+    const totalIncoming = incoming.length;
+    const completed = incoming.filter((courier) => CLOSED_STATUSES.has(courier.status)).length;
+    const inProgress = incoming.filter((courier) =>
+      courier.assignments.some((assignment) => OPEN_STATUSES.has(assignment.status))
     ).length;
-  const overdueCount = stats.overdue;
-  const auditCount = stats.totalSortants;
+    const statusRows = [
+      { label: 'À examiner', value: toReview.length, tone: 'bg-violet-500' },
+      { label: 'En traitement', value: inProgress, tone: 'bg-sky-500' },
+      { label: 'Terminés ou archivés', value: completed, tone: 'bg-emerald-500' },
+      { label: 'Rejetés', value: incoming.filter((courier) => courier.status === 'REJETE').length, tone: 'bg-slate-400' },
+    ];
 
-  // Filtered Couriers for Table Data Relevance
-  const filteredCouriers = couriers.filter(c => {
-    // 1. Category Filter
-    if (activeFilter === 'URGENT' && (c.priority !== 'URGENTE' && c.priority !== 'TRES_URGENTE')) return false;
-    if (activeFilter === 'EXAMEN' && c.status !== 'A_EXAMINER') return false;
-    if (activeFilter === 'TRAITEMENT' && (c.status !== 'IMPUTE' && c.status !== 'EN_TRAITEMENT')) return false;
-    if (activeFilter === 'TERMINE' && c.status !== 'TERMINE') return false;
+    return {
+      totalIncoming,
+      totalOutgoing: outgoing.length,
+      totalOpen: incoming.filter((courier) => !CLOSED_STATUSES.has(courier.status)).length,
+      completionRate: totalIncoming === 0 ? 0 : Math.round((completed / totalIncoming) * 100),
+      statusRows,
+    };
+  }, [incoming, outgoing, toReview]);
 
-    // 2. Table Text Search
-    if (tableSearch.trim()) {
-      const q = tableSearch.toLowerCase();
-      return (
-        c.internalNumber.toLowerCase().includes(q) ||
-        c.sender.toLowerCase().includes(q) ||
-        c.subject.toLowerCase().includes(q) ||
-        (c.externalReference && c.externalReference.toLowerCase().includes(q))
-      );
-    }
+  const role = activeUser.roleCode;
+  const isLeadership = role === 'DIRECTRICE' || role === 'DFM_ADJOINTE';
+  const isDirectrice = role === 'DIRECTRICE';
+  const isStatisticsDashboardRole = true;
+  const isOperations = role === 'CHEF_UNITE' || role === 'AGENT_TRAITEMENT';
+  const isAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN_SECURITE';
+  const title = isLeadership
+    ? 'Décisions et priorités de direction'
+    : isOperations
+      ? 'Mes dossiers à traiter'
+      : isAdmin
+        ? 'Supervision et administration'
+        : 'Réception et suivi du courrier';
 
-    return true;
-  });
+  const operationalUrgent = urgent.filter((courier) => myAssignments.includes(courier));
+  const operationalLate = late.filter((courier) => myAssignments.includes(courier));
+  const operationalCompleted = myAssignments.filter((courier) => CLOSED_STATUSES.has(courier.status));
+  const operationalCompletionRate = myAssignments.length === 0
+    ? 0
+    : Math.round((operationalCompleted.length / myAssignments.length) * 100);
 
-  // Workload breakdown for Divisions (DFM Units)
-  const unitStats = [
-    { name: 'Division Finances & Budget', code: 'DIV_FIN', count: couriers.filter(c => c.assignments?.some(a => a.unitId === 'DIV_FIN')).length, percentage: 65 },
-    { name: 'Division Matériel & Équipements', code: 'DIV_MAT', count: couriers.filter(c => c.assignments?.some(a => a.unitId === 'DIV_MAT')).length, percentage: 40 },
-    { name: 'Division Approvisionnements', code: 'DIV_APP', count: couriers.filter(c => c.assignments?.some(a => a.unitId === 'DIV_APP')).length, percentage: 25 },
-    { name: 'Régie d\'Avances & Solde', code: 'REGIE', count: couriers.filter(c => c.assignments?.some(a => a.unitId === 'REGIE')).length, percentage: 50 },
+  const dashboardMetrics: DashboardMetric[] = isLeadership
+    ? [
+        { label: 'Entrants', value: directionStatistics.totalIncoming, tone: 'sky' },
+        { label: 'Sortants', value: directionStatistics.totalOutgoing, tone: 'indigo' },
+        { label: 'Dossiers ouverts', value: directionStatistics.totalOpen, tone: 'amber' },
+        { label: 'À examiner', value: toReview.length, tone: 'violet' },
+        { label: 'Retards', value: late.length, tone: 'rose' },
+        { label: 'Taux de clôture', value: `${directionStatistics.completionRate}%`, tone: 'emerald' },
+      ]
+    : isOperations
+      ? [
+          { label: 'Mes affectations', value: myAssignments.length, tone: 'sky' },
+          { label: 'À prendre en charge', value: openAssignments.length, tone: 'violet' },
+          { label: 'Urgentes', value: operationalUrgent.length, tone: 'rose' },
+          { label: 'Retards', value: operationalLate.length, tone: 'amber' },
+          { label: 'Terminées', value: operationalCompleted.length, tone: 'emerald' },
+          { label: 'Taux de clôture', value: `${operationalCompletionRate}%`, tone: 'indigo' },
+        ]
+      : isAdmin
+        ? [
+            { label: 'Utilisateurs', value: DfmStore.getUsers().length, tone: 'sky' },
+            { label: 'Entrants', value: directionStatistics.totalIncoming, tone: 'indigo' },
+            { label: 'Dossiers ouverts', value: directionStatistics.totalOpen, tone: 'amber' },
+            { label: 'Urgences', value: urgent.length, tone: 'rose' },
+            { label: 'Retards', value: late.length, tone: 'violet' },
+            { label: 'Taux de clôture', value: `${directionStatistics.completionRate}%`, tone: 'emerald' },
+          ]
+        : [
+            { label: 'Entrants reçus', value: incoming.length, tone: 'sky' },
+            { label: 'À transmettre', value: toReview.length, tone: 'violet' },
+            { label: 'Sortants', value: outgoing.length, tone: 'indigo' },
+            { label: 'Urgences', value: urgent.length, tone: 'rose' },
+            { label: 'Retards', value: late.length, tone: 'amber' },
+            { label: 'Taux de clôture', value: `${directionStatistics.completionRate}%`, tone: 'emerald' },
+          ];
+
+  const dashboardDistribution = isOperations
+    ? [
+        { label: 'À prendre en charge', value: openAssignments.length, tone: 'bg-violet-500' },
+        { label: 'Urgents', value: operationalUrgent.length, tone: 'bg-rose-500' },
+        { label: 'Terminés ou archivés', value: operationalCompleted.length, tone: 'bg-emerald-500' },
+        { label: 'En retard', value: operationalLate.length, tone: 'bg-amber-500' },
+      ]
+    : directionStatistics.statusRows;
+  const dashboardDistributionTotal = isOperations ? myAssignments.length : directionStatistics.totalIncoming;
+
+  const leadershipCards: DashboardCard[] = [
+    { label: 'Total à examiner', value: toReview.length, icon: FileCheck, tone: 'bg-violet-50 text-violet-700', href: '/a-examiner' },
+    { label: 'En traitement', value: incoming.filter((courier) => courier.assignments.some((assignment) => OPEN_STATUSES.has(assignment.status))).length, icon: FolderKanban, tone: 'bg-sky-50 text-sky-700', href: '/suivi-courriers' },
+    { label: 'Unités actives', value: new Set(incoming.flatMap((courier) => courier.assignments.filter((assignment) => OPEN_STATUSES.has(assignment.status)).map((assignment) => assignment.unitId))).size, icon: Users, tone: 'bg-indigo-50 text-indigo-700', href: '/suivi-courriers' },
+    { label: 'Échéances dépassées', value: late.length, icon: AlertTriangle, tone: 'bg-amber-50 text-amber-700', href: '/echeances' },
+    { label: 'Dossiers terminés', value: incoming.filter((courier) => CLOSED_STATUSES.has(courier.status)).length, icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-700', href: '/archives' },
   ];
 
+  const cards: DashboardCard[] = isLeadership ? leadershipCards : false
+    ? [
+        { label: 'À examiner', value: toReview.length, icon: FileCheck, tone: 'bg-violet-50 text-violet-700', href: '/a-examiner' },
+        { label: 'Urgences ouvertes', value: urgent.length, icon: AlertTriangle, tone: 'bg-rose-50 text-rose-700', href: '/echeances' },
+        { label: 'Échéances dépassées', value: late.length, icon: ClipboardList, tone: 'bg-amber-50 text-amber-700', href: '/echeances' },
+        { label: 'Courriers traités', value: incoming.filter((courier) => courier.status === 'TERMINE').length, icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-700', href: '/archives' },
+      ]
+    : isOperations
+      ? [
+          { label: 'Mes affectations', value: myAssignments.length, icon: FolderKanban, tone: 'bg-sky-50 text-sky-700', href: '/affectations' },
+          { label: 'À prendre en charge', value: openAssignments.length, icon: ClipboardList, tone: 'bg-violet-50 text-violet-700', href: '/affectations' },
+          { label: 'Urgentes', value: urgent.filter((courier) => myAssignments.includes(courier)).length, icon: AlertTriangle, tone: 'bg-rose-50 text-rose-700', href: '/echeances' },
+          { label: 'Terminées', value: myAssignments.filter((courier) => courier.status === 'TERMINE').length, icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-700', href: '/archives' },
+        ]
+      : isAdmin
+        ? [
+            { label: 'Utilisateurs', value: DfmStore.getUsers().length, icon: Users, tone: 'bg-sky-50 text-sky-700', href: '/administration' },
+            { label: 'Dossiers ouverts', value: couriers.filter((courier) => courier.status !== 'TERMINE').length, icon: FolderKanban, tone: 'bg-violet-50 text-violet-700', href: '/suivi-courriers' },
+            { label: 'Urgences', value: urgent.length, icon: AlertTriangle, tone: 'bg-rose-50 text-rose-700', href: '/echeances' },
+            { label: 'Courriers archivés', value: couriers.filter((courier) => courier.status === 'TERMINE').length, icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-700', href: '/archives' },
+          ]
+        : [
+            { label: 'Entrants reçus', value: incoming.length, icon: Inbox, tone: 'bg-sky-50 text-sky-700', href: '/courriers-entrants' },
+            { label: 'À transmettre', value: toReview.length, icon: FileCheck, tone: 'bg-violet-50 text-violet-700', href: '/a-examiner' },
+            { label: 'Sortants', value: outgoing.length, icon: Send, tone: 'bg-emerald-50 text-emerald-700', href: '/courriers-sortants' },
+            { label: 'Urgences', value: urgent.length, icon: AlertTriangle, tone: 'bg-rose-50 text-rose-700', href: '/echeances' },
+          ];
+
+  const actions: QuickAction[] = [
+    { label: isOperations ? 'Suivre mes affectations' : 'Suivre les dossiers', description: 'Accéder directement aux dossiers qui relèvent de votre activité.', href: isOperations ? '/affectations' : '/suivi-courriers', icon: Search, show: true },
+    { label: 'Enregistrer un courrier', description: 'Créer et enregistrer un nouveau courrier entrant.', href: '/courriers-entrants/nouveau', icon: FilePlus, show: DfmStore.hasPermission(activeUser, 'courrier.entrant.creer') },
+    { label: 'Examiner les dossiers', description: 'Prendre une décision, imputer ou signer.', href: '/a-examiner', icon: FileCheck, show: isLeadership },
+    { label: 'Traiter mes affectations', description: 'Prendre en charge, suivre et clôturer mes tâches.', href: '/affectations', icon: ClipboardList, show: isOperations },
+    { label: 'Gérer les utilisateurs', description: 'Administrer les comptes, rôles et accès.', href: '/administration', icon: Users, show: DfmStore.hasPermission(activeUser, 'utilisateur.lire') },
+    { label: 'Configurer l’organisation', description: 'Gérer les paramètres et les circuits.', href: '/configuration', icon: Settings, show: DfmStore.hasPermission(activeUser, 'parametre.gerer') },
+    { label: 'Suivre les courriers', description: 'Consulter l’état des dossiers et les délais.', href: '/suivi-courriers', icon: Search, show: role === 'SECRETAIRE_COURRIER' || isLeadership || isAdmin },
+  ];
+
+  const relevantCouriers = isLeadership ? toReview : isOperations ? openAssignments : incoming;
+
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-10 animate-fade-in font-sans">
-      {/* Accueil — thème clair (palette projet) */}
-      <div className="bg-white rounded-3xl p-6 sm:p-7 border border-slate-200/90 shadow-2xs">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-          <div className="space-y-1">
-            <p className="text-xs font-medium text-slate-500">Bonjour,</p>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              {activeUser.fullName}
-            </h1>
-            <p className="text-slate-500 text-xs sm:text-sm max-w-2xl leading-relaxed">
-              Direction des Finances et du Matériel — MTFPDS
-            </p>
+    <div className="mx-auto max-w-7xl space-y-6 pb-10 font-sans">
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-2xs sm:p-7">
+        <p className="text-xs font-semibold uppercase tracking-wider text-brand-600">{roleLabel(role)}</p>
+        <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Bonjour, {activeUser.fullName}</h1>
+            <p className="mt-1 text-sm text-slate-600">{title}</p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Link
-              href="/recherche"
-              className="inline-flex items-center space-x-2 px-3 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition-colors"
-            >
-              <Search className="w-4 h-4" />
-              <span>Recherche</span>
-            </Link>
-            <Link
-              href="/echeances"
-              className="inline-flex items-center space-x-2 px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs rounded-xl border border-amber-100 transition-colors"
-            >
-              <AlertTriangle className="w-4 h-4" />
-              <span>Retards ({overdueCount})</span>
-            </Link>
-            {DfmStore.hasPermission(activeUser, 'courrier.entrant.creer') && (
-              <Link
-                href="/courriers-entrants/nouveau"
-                className="inline-flex items-center space-x-2 px-4 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs rounded-xl transition-colors"
-              >
-                <FilePlus className="w-4 h-4" />
-                <span>Nouveau Courrier</span>
-              </Link>
-            )}
-
-            {DfmStore.hasPermission(activeUser, 'courrier.examiner') && pendingReview > 0 && (
-              <Link
-                href="/a-examiner"
-                className="inline-flex items-center space-x-2 px-4 py-2.5 bg-secondary hover:bg-secondary-hover text-secondary-foreground font-bold text-xs rounded-xl border border-slate-200 transition-colors"
-              >
-                <FileCheck className="w-4 h-4 text-brand-600" />
-                <span>Examiner ({pendingReview})</span>
-              </Link>
-            )}
-          </div>
+          <Link href="/recherche" className="inline-flex items-center gap-2 self-start rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-200">
+            <Search className="h-4 w-4" /> Rechercher un dossier
+          </Link>
         </div>
-      </div>
+      </section>
 
-      {/* KPI Cards Section */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Entrants */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Courriers Entrants</span>
-            <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
-              <Inbox className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <h3 className="text-2xl font-extrabold text-slate-900">{totalEntrants}</h3>
-            <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">Total enregistré</span>
-          </div>
-        </div>
-
-        {/* À Examiner */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">À Examiner</span>
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-[rgb(79,70,229)] flex items-center justify-center shrink-0 border border-indigo-100">
-              <FileCheck className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <h3 className="text-2xl font-extrabold text-slate-900">{pendingReview}</h3>
-            <span className="text-[11px] font-semibold text-[rgb(79,70,229)] bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">
-              En attente décision
-            </span>
-          </div>
-        </div>
-
-        {/* En Traitement Unités */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">En Traitement</span>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 border border-amber-100">
-              <Clock className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <h3 className="text-2xl font-extrabold text-slate-900">{inProcessing}</h3>
-            <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-100">
-              Imputés aux unités
-            </span>
-          </div>
-        </div>
-
-        {/* Dossiers Finalisés */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-2xs hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Clôturés / Sortants</span>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-100">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline justify-between">
-            <h3 className="text-2xl font-extrabold text-slate-900">{completed}</h3>
-            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-              {auditCount} sortants · {urgentCount} urgents
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Urgent Warning Banner */}
-      {urgentCount > 0 && (
-        <div className="bg-indigo-50/80 border border-indigo-100 p-4 rounded-2xl flex items-center justify-between text-slate-900 text-xs shadow-2xs">
-          <div className="flex items-center space-x-3">
-            <AlertTriangle className="w-5 h-5 text-[rgb(79,70,229)] shrink-0" />
+      {isStatisticsDashboardRole && (
+        <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <span className="font-bold">Attention : {urgentCount} courrier(s) urgent(s) requièrent votre attention.</span>
-              <p className="text-slate-600 text-[11px]">Consultez les priorités très urgentes pour respecter les délais réglementaires.</p>
+              <h2 className="text-sm font-bold text-slate-900">Vue d’ensemble</h2>
+              <p className="text-xs text-slate-500">Les indicateurs clés de la Direction, mis à jour automatiquement.</p>
             </div>
+            <Link href="/suivi-courriers" className="text-xs font-bold text-brand-600 hover:underline">Voir le suivi détaillé</Link>
           </div>
-          <button
-            onClick={() => setActiveFilter('URGENT')}
-            className="px-3.5 py-1.5 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white rounded-xl text-xs font-bold transition-colors shrink-0 cursor-pointer"
-          >
-            Filtrer les urgents
-          </button>
-        </div>
+          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-6">
+            {false && (
+              <>
+            <div className="rounded-2xl bg-sky-50 p-4"><p className="text-[11px] font-semibold text-sky-700">Entrants</p><p className="mt-1 text-3xl font-extrabold text-sky-950">{directionStatistics.totalIncoming}</p></div>
+            <div className="rounded-2xl bg-indigo-50 p-4"><p className="text-[11px] font-semibold text-indigo-700">Sortants</p><p className="mt-1 text-3xl font-extrabold text-indigo-950">{directionStatistics.totalOutgoing}</p></div>
+            <div className="rounded-2xl bg-amber-50 p-4"><p className="text-[11px] font-semibold text-amber-700">Dossiers ouverts</p><p className="mt-1 text-3xl font-extrabold text-amber-950">{directionStatistics.totalOpen}</p></div>
+            <div className="rounded-2xl bg-violet-50 p-4"><p className="text-[11px] font-semibold text-violet-700">À examiner</p><p className="mt-1 text-3xl font-extrabold text-violet-950">{toReview.length}</p></div>
+            <div className="rounded-2xl bg-rose-50 p-4"><p className="text-[11px] font-semibold text-rose-700">Retards</p><p className="mt-1 text-3xl font-extrabold text-rose-950">{late.length}</p></div>
+            <div className="rounded-2xl bg-emerald-50 p-4"><p className="text-[11px] font-semibold text-emerald-700">Taux de clôture</p><p className="mt-1 text-3xl font-extrabold text-emerald-950">{directionStatistics.completionRate}%</p></div>
+              </>
+            )}
+            {dashboardMetrics.map((metric) => {
+              const colors = metric.tone === 'sky'
+                ? 'bg-sky-50 text-sky-700 text-sky-950'
+                : metric.tone === 'indigo'
+                  ? 'bg-indigo-50 text-indigo-700 text-indigo-950'
+                  : metric.tone === 'amber'
+                    ? 'bg-amber-50 text-amber-700 text-amber-950'
+                    : metric.tone === 'violet'
+                      ? 'bg-violet-50 text-violet-700 text-violet-950'
+                      : metric.tone === 'rose'
+                        ? 'bg-rose-50 text-rose-700 text-rose-950'
+                        : 'bg-emerald-50 text-emerald-700 text-emerald-950';
+              const [background, label, value] = colors.split(' ');
+              return (
+                <div key={metric.label} className={`rounded-2xl ${background} p-4`}>
+                  <p className={`text-[11px] font-semibold ${label}`}>{metric.label}</p>
+                  <p className={`mt-1 text-3xl font-extrabold ${value}`}>{metric.value}</p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
-      {/* Main Grid: Left Table (70%) & Right Sidebar Info (30%) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* Left Column: Data Relevance & Mail Table */}
-        <div className="lg:col-span-2 space-y-4">
-          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden">
-            {/* Table Header & Controls */}
-            <div className="p-5 border-b border-slate-100 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">Courriers Récents & Pertinents</h2>
-                  <p className="text-xs text-slate-500">Filtrage direct et accès rapide aux dossiers</p>
-                </div>
-                <Link
-                  href="/courriers-entrants"
-                  className="text-xs text-[rgb(79,70,229)] hover:underline font-bold inline-flex items-center self-start sm:self-auto"
-                >
-                  <span>Voir tous les courriers</span>
-                  <ArrowRight className="w-3.5 h-3.5 ml-1" />
-                </Link>
+      {!isStatisticsDashboardRole && (
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <Link key={card.label} href={card.href} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:border-slate-300 hover:shadow-sm">
+              <div className="flex items-start justify-between">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{card.label}</p>
+                <span className={`rounded-xl p-2 ${card.tone}`}><Icon className="h-5 w-5" /></span>
               </div>
-
-              {/* Data Relevance Filter Pills */}
-              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
-                <span className="text-[11px] font-semibold text-slate-400 mr-1 inline-flex items-center">
-                  <Filter className="w-3 h-3 mr-1" /> Filtrer :
-                </span>
-
-                <button
-                  onClick={() => setActiveFilter('ALL')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    activeFilter === 'ALL'
-                      ? 'bg-slate-900 text-white shadow-2xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-                  }`}
-                >
-                  Tous ({couriers.length})
-                </button>
-
-                <button
-                  onClick={() => setActiveFilter('EXAMEN')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    activeFilter === 'EXAMEN'
-                      ? 'bg-[rgb(79,70,229)] text-white shadow-2xs'
-                      : 'bg-indigo-50 text-[rgb(79,70,229)] hover:bg-indigo-100'
-                  }`}
-                >
-                  À Examiner ({pendingReview})
-                </button>
-
-                <button
-                  onClick={() => setActiveFilter('TRAITEMENT')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                    activeFilter === 'TRAITEMENT'
-                      ? 'bg-[rgb(79,70,229)] text-white shadow-2xs'
-                      : 'bg-indigo-50 text-[rgb(79,70,229)] hover:bg-indigo-100'
-                  }`}
-                >
-                  En Traitement ({inProcessing})
-                </button>
-
-                <button
-                  onClick={() => setActiveFilter('URGENT')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1 ${
-                    activeFilter === 'URGENT'
-                      ? 'bg-red-600 text-white shadow-2xs'
-                      : 'bg-red-50 text-red-700 hover:bg-red-100'
-                  }`}
-                >
-                  <AlertTriangle className="w-3 h-3 text-current" />
-                  <span>Urgents ({urgentCount})</span>
-                </button>
-              </div>
-
-              {/* Table search bar input */}
-              <div className="relative">
-                <Search className="absolute left-3.5 top-2.5 w-3.5 h-3.5 text-slate-400" />
-                <input
-                  type="text"
-                  value={tableSearch}
-                  onChange={(e) => setTableSearch(e.target.value)}
-                  placeholder="Filtrer rapidement cette vue (objet, expéditeur, n°)..."
-                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[rgb(79,70,229)]"
-                />
-              </div>
-            </div>
-
-            {/* Table Content (No Horizontal Scroll Forced) */}
-            <div className="w-full overflow-hidden">
-              <table className="w-full text-left text-xs table-fixed">
-                <thead className="bg-slate-50 text-slate-600 font-semibold text-[10px] uppercase tracking-wider border-b border-slate-100">
-                  <tr>
-                    <th className="p-3.5 pl-5 w-40">N° Interne</th>
-                    <th className="p-3.5 w-44">Expéditeur</th>
-                    <th className="p-3.5">Objet</th>
-                    <th className="p-3.5 w-28">Statut</th>
-                    <th className="p-3.5 w-28">Priorité</th>
-                    <th className="p-3.5 text-right pr-5 w-28">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-medium">
-                  {filteredCouriers.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="p-8 text-center text-slate-400 text-xs">
-                        Aucun courrier ne correspond à vos critères de filtrage actuels.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredCouriers.slice(0, 8).map((c) => (
-                      <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="p-3.5 pl-5 font-mono text-slate-900 font-bold truncate">{c.internalNumber}</td>
-                        <td className="p-3.5 text-slate-800 truncate" title={c.sender}>{c.sender}</td>
-                        <td className="p-3.5 text-slate-700 truncate font-normal" title={c.subject}>{c.subject}</td>
-                        <td className="p-3.5">
-                          <StatusBadge status={c.status} size="sm" />
-                        </td>
-                        <td className="p-3.5">
-                          <PriorityBadge priority={c.priority} />
-                        </td>
-                        <td className="p-3.5 text-right pr-5">
-                          {c.status === 'A_EXAMINER' && DfmStore.hasPermission(activeUser, 'courrier.examiner') ? (
-                            <Link
-                              href={`/a-examiner/${c.id}`}
-                              className="inline-flex items-center px-3 py-1 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white rounded-lg text-[11px] font-bold transition-colors shadow-2xs"
-                            >
-                              Examiner
-                            </Link>
-                          ) : (
-                            <Link
-                              href="/courriers-entrants"
-                              className="text-[rgb(79,70,229)] hover:underline font-bold text-[11px]"
-                            >
-                              Détails &rarr;
-                            </Link>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Workload per Division & Security Audit */}
-        <div className="space-y-5">
-          {/* Division Workload Widget */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-2xs">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center space-x-2">
-                <Building2 className="w-4 h-4 text-[rgb(79,70,229)]" />
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Répartition par Division</h3>
-              </div>
-              <span className="text-[10px] font-semibold text-slate-400">Charge DFM</span>
-            </div>
-
-            <div className="space-y-3.5">
-              {unitStats.map((unit) => (
-                <div key={unit.code} className="space-y-1">
-                  <div className="flex justify-between text-xs font-medium text-slate-700">
-                    <span className="truncate pr-2">{unit.name}</span>
-                    <span className="font-bold text-slate-900">{unit.count} dossier(s)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                    <div
-                      className="bg-[rgb(79,70,229)] h-2 rounded-full transition-all duration-500"
-                      style={{ width: `${Math.max(unit.percentage, 10)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Accès audit */}
-          <div className="bg-slate-50 border border-slate-200/80 p-5 rounded-3xl space-y-3">
-            <div className="flex items-center space-x-2 text-xs font-semibold text-slate-900">
-              <Activity className="w-4 h-4 text-[rgb(79,70,229)]" />
-              <span>Journal d’activité</span>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              {auditCount} événement{auditCount > 1 ? 's' : ''} enregistré{auditCount > 1 ? 's' : ''}.
-            </p>
-            <Link
-              href="/administration"
-              className="inline-flex items-center justify-center w-full py-2.5 px-3 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
-            >
-              Consulter le journal
+              <p className="mt-4 text-3xl font-extrabold text-slate-900">{card.value}</p>
             </Link>
+          );
+        })}
+        </section>
+      )}
+
+      {isStatisticsDashboardRole && (
+        <section className="grid gap-6 lg:grid-cols-5">
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-5">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Répartition dynamique des dossiers</h2>
+              <p className="mt-1 text-xs text-slate-500">Calculée automatiquement à partir des courriers entrants.</p>
+            </div>
+            <div className="mt-5 space-y-4">
+              {dashboardDistribution.map((item) => {
+                const percentage = dashboardDistributionTotal === 0
+                  ? 0
+                  : Math.round((item.value / dashboardDistributionTotal) * 100);
+                return (
+                  <div key={item.label}>
+                    <div className="mb-1.5 flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-700">{item.label}</span>
+                      <span className="font-bold text-slate-900">{item.value} <span className="font-normal text-slate-500">({percentage}%)</span></span>
+                    </div>
+                    <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
+                      <div className={`h-full rounded-full ${item.tone}`} style={{ width: `${percentage}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="hidden">
+            <h2 className="text-sm font-bold text-slate-900">Vue d’ensemble</h2>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-sky-50 p-3"><p className="text-[11px] font-semibold text-sky-700">Entrants</p><p className="mt-1 text-2xl font-extrabold text-sky-950">{directionStatistics.totalIncoming}</p></div>
+              <div className="rounded-2xl bg-indigo-50 p-3"><p className="text-[11px] font-semibold text-indigo-700">Sortants</p><p className="mt-1 text-2xl font-extrabold text-indigo-950">{directionStatistics.totalOutgoing}</p></div>
+              <div className="rounded-2xl bg-amber-50 p-3"><p className="text-[11px] font-semibold text-amber-700">Dossiers ouverts</p><p className="mt-1 text-2xl font-extrabold text-amber-950">{directionStatistics.totalOpen}</p></div>
+              <div className="rounded-2xl bg-emerald-50 p-3"><p className="text-[11px] font-semibold text-emerald-700">Taux de clôture</p><p className="mt-1 text-2xl font-extrabold text-emerald-950">{directionStatistics.completionRate}%</p></div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="grid gap-6 lg:grid-cols-5">
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">Dossiers prioritaires</h2>
+              <p className="mt-1 text-xs text-slate-500">Les dossiers les plus pertinents pour votre rôle.</p>
+            </div>
+            <Link href={isOperations ? '/affectations' : '/courriers-entrants'} className="inline-flex items-center text-xs font-bold text-brand-600 hover:underline">Voir tout <ArrowRight className="ml-1 h-3.5 w-3.5" /></Link>
+          </div>
+          <div className="mt-4 divide-y divide-slate-100">
+            {relevantCouriers.slice(0, 6).map((courier) => (
+              <Link key={courier.id} href={courier.status === 'A_EXAMINER' && isLeadership ? `/a-examiner/${courier.id}` : '/courriers-entrants'} className="flex items-center gap-3 py-3 hover:bg-slate-50">
+                <Inbox className="h-4 w-4 shrink-0 text-slate-400" />
+                <div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-slate-800">{courier.subject}</p><p className="mt-0.5 truncate text-[11px] text-slate-500">{courier.internalNumber} · {courier.sender}</p></div>
+                <PriorityBadge priority={courier.priority} />
+                <StatusBadge status={courier.status} size="sm" />
+              </Link>
+            ))}
+            {relevantCouriers.length === 0 && <p className="py-8 text-center text-xs text-slate-400">Aucun dossier prioritaire pour le moment.</p>}
           </div>
         </div>
-      </div>
+
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-2">
+          <div className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-brand-600" /><h2 className="text-sm font-bold text-slate-900">Actions rapides</h2></div>
+          <div className="mt-4 space-y-2">
+            {actions.filter((action) => action.show).map((action) => {
+              const Icon = action.icon;
+              return <Link key={action.label} href={action.href} className="block rounded-2xl border border-slate-200 p-3 transition hover:border-brand-200 hover:bg-brand-50/30"><div className="flex gap-3"><Icon className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" /><div><p className="text-xs font-bold text-slate-800">{action.label}</p><p className="mt-1 text-[11px] leading-relaxed text-slate-500">{action.description}</p></div></div></Link>;
+            })}
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

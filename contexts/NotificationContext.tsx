@@ -11,7 +11,7 @@ import React, {
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertCircle, CheckCircle2, Info, X, Bell } from 'lucide-react';
-import { DFM_NOTIFY_EVENT } from '@/lib/notify-bus';
+import { DFM_DATA_CHANGED_EVENT, DFM_NOTIFY_EVENT } from '@/lib/notify-bus';
 
 export type NotificationTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -112,6 +112,28 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Synchronise les notifications créées par une autre action ou une autre session,
+  // sans exiger un rafraîchissement manuel de la page.
+  useEffect(() => {
+    const refreshRemote = async () => {
+      const { isSupabaseDataMode } = await import('@/lib/data-mode');
+      if (!isSupabaseDataMode()) return;
+      const { listMyNotificationsAction } = await import('@/app/actions/pilotage');
+      const res = await listMyNotificationsAction();
+      if (!res.ok) return;
+      setNotifications(res.data.map((n) => ({
+        id: n.id, title: n.title, message: n.message,
+        tone: (n.tone as NotificationTone) || 'info', createdAt: n.createdAt,
+        read: n.read, href: n.href,
+      })));
+    };
+    const onVisibility = () => { if (document.visibilityState === 'visible') void refreshRemote(); };
+    window.addEventListener('focus', onVisibility);
+    window.addEventListener(DFM_DATA_CHANGED_EVENT, refreshRemote);
+    const timer = window.setInterval(() => void refreshRemote(), 30_000);
+    return () => { window.removeEventListener('focus', onVisibility); window.removeEventListener(DFM_DATA_CHANGED_EVENT, refreshRemote); window.clearInterval(timer); };
   }, []);
 
   useEffect(() => {

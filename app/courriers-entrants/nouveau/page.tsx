@@ -5,14 +5,13 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   findDuplicateCourier,
-  listCourierTypes,
   peekNextInternalNumber,
   registerIncomingCourier,
 } from '@/lib/courier-client';
 import { PriorityLevel, Courier } from '@/lib/types';
-import { SearchableSelect } from '@/components/ui/SearchableSelect';
 import { PriorityBadge } from '@/components/ui/PriorityBadge';
 import { useCurrentUser } from '@/contexts/AuthContext';
+import { useNotifications } from '@/contexts/NotificationContext';
 import { can } from '@/lib/authorization/can';
 import { isAllowedDocumentType } from '@/lib/upload-constraints';
 import {
@@ -33,6 +32,7 @@ import {
 export default function NouveauCourrierPage() {
   const router = useRouter();
   const activeUser = useCurrentUser();
+  const { notify } = useNotifications();
   const [internalNumPreview, setInternalNumPreview] = useState('…');
   const [submitting, setSubmitting] = useState(false);
 
@@ -41,8 +41,7 @@ export default function NouveauCourrierPage() {
   const [receptionDate, setReceptionDate] = useState(new Date().toISOString().split('T')[0]);
   const [documentDate, setDocumentDate] = useState(new Date().toISOString().split('T')[0]);
   const [subject, setSubject] = useState('');
-  const [courierTypeOptions, setCourierTypeOptions] = useState<string[]>([]);
-  const [courierType, setCourierType] = useState('Demande de stage');
+  const [courierType, setCourierType] = useState('');
   const [priority, setPriority] = useState<PriorityLevel>('NORMALE');
   const [confidentiality, setConfidentiality] = useState<'PUBLIC' | 'RESTREINT' | 'CONFIDENTIEL'>('PUBLIC');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -55,14 +54,9 @@ export default function NouveauCourrierPage() {
     let cancelled = false;
     (async () => {
       try {
-        const [preview, types] = await Promise.all([
-          peekNextInternalNumber(),
-          listCourierTypes(),
-        ]);
+        const preview = await peekNextInternalNumber();
         if (cancelled) return;
         setInternalNumPreview(preview);
-        setCourierTypeOptions(types);
-        if (types.length > 0) setCourierType(types[0]);
       } catch {
         if (!cancelled) setInternalNumPreview('Attribué à l’enregistrement');
       }
@@ -117,14 +111,12 @@ export default function NouveauCourrierPage() {
     e.preventDefault();
 
     if (!sender.trim() || !subject.trim()) {
-      alert("Veuillez remplir obligatoirement l'expéditeur et l'objet du courrier.");
+      notify({ title: 'Informations manquantes', message: "Renseignez l’expéditeur et l’objet du courrier.", tone: 'warning' });
       return;
     }
 
     if (duplicateMatch && !hasConfirmedDuplicate) {
-      alert(
-        "Un courrier similaire existe déjà. Cochez la case de confirmation de doublon pour poursuivre l'enregistrement."
-      );
+      notify({ title: 'Doublon potentiel', message: 'Confirmez qu’il s’agit d’un courrier distinct avant de poursuivre.', tone: 'warning' });
       return;
     }
 
@@ -144,10 +136,10 @@ export default function NouveauCourrierPage() {
         confirmedDuplicate: hasConfirmedDuplicate,
       });
 
-      alert(`Courrier N° ${created.internalNumber} enregistré avec succès !`);
-      router.push('/courriers-entrants');
+      notify({ title: 'Courrier enregistré', message: `N° ${created.internalNumber} enregistré avec succès.`, tone: 'success' });
+      router.replace('/courriers-entrants');
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Erreur lors de l’enregistrement');
+      notify({ title: 'Enregistrement impossible', message: err instanceof Error ? err.message : 'Une erreur est survenue.', tone: 'error' });
     } finally {
       setSubmitting(false);
     }
@@ -157,7 +149,7 @@ export default function NouveauCourrierPage() {
     if (e.target.files && e.target.files[0]) {
       const selected = e.target.files[0];
       if (!isAllowedDocumentType(selected.type, selected.name)) {
-        alert('Formats autorisés : PDF, PNG, JPG, WEBP, TIFF, DOC, DOCX.');
+        notify({ title: 'Format non accepté', message: 'Formats autorisés : PDF, PNG, JPG, WEBP, TIFF, DOC et DOCX.', tone: 'warning' });
         e.target.value = '';
         return;
       }
@@ -296,12 +288,14 @@ export default function NouveauCourrierPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <SearchableSelect
-                  label="Type de Courrier Configurable"
+                <label className="font-bold text-slate-800">Type de courrier</label>
+                <input
+                  type="text"
+                  required
                   value={courierType}
-                  onChange={(val) => setCourierType(val)}
-                  options={courierTypeOptions.map((t) => ({ value: t, label: t }))}
-                  placeholder="Rechercher un type de courrier..."
+                  onChange={(e) => setCourierType(e.target.value)}
+                  placeholder="Saisissez le type de courrier"
+                  className="w-full mt-1 p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-[rgb(79,70,229)]/20 focus:border-[rgb(79,70,229)]"
                 />
               </div>
 

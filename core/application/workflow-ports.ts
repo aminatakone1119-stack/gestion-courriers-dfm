@@ -78,6 +78,8 @@ export type WorkflowInstance = {
 
 export type TransitionPayload = {
   reason?: string;
+  /** Motif conservé lorsqu'une directrice rejette un courrier. */
+  rejectionReason?: string;
   decisionType?:
     | 'APPROUVE'
     | 'REJETE'
@@ -89,12 +91,14 @@ export type TransitionPayload = {
   assignedUnitIds?: string[];
   priority?: PriorityLevel;
   deadline?: string;
-  observationDfmAdjoint?: string;
   observationDfm?: string;
   assignmentId?: string;
   assignmentStatus?: 'RECUE' | 'EN_COURS' | 'REJETEE_ERREUR';
   notes?: string;
   attachmentName?: string;
+  attachmentPath?: string;
+  attachmentSize?: number;
+  attachmentMimeType?: string;
   applySignature?: boolean;
 };
 

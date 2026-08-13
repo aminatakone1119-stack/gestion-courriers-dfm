@@ -6,7 +6,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { can, evaluatePermission } from '../lib/authorization/can.ts';
 import { resolveActionCodeForDecision } from '../core/application/decision-action-map.ts';
-import type { UserProfile } from '../lib/types.ts';
+import { canViewIncomingCourier } from '../lib/courier-visibility.ts';
+import type { Courier, UserProfile } from '../lib/types.ts';
 
 const secretaire: UserProfile = {
   id: 'u1',
@@ -38,9 +39,13 @@ describe('RBAC can()', () => {
     assert.equal(can(secretaire, 'courrier.examiner'), false);
   });
 
-  it('autorise la Directrice comme Super Admin métier (utilisateur.creer)', () => {
+  it('autorise la Directrice aux actions d’administration', () => {
     assert.equal(can(directrice, 'utilisateur.creer'), true);
     assert.equal(can(directrice, 'utilisateur.reinitialiser_mdp'), true);
+  });
+
+  it('refuse à la Directrice l’enregistrement initial des courriers', () => {
+    assert.equal(can(directrice, 'courrier.entrant.creer'), false);
   });
 
   it('refuse tout si profil inactif', () => {
@@ -76,5 +81,35 @@ describe('resolveActionCodeForDecision', () => {
   });
   it('mappe IMPUTE → IMPUTER', () => {
     assert.equal(resolveActionCodeForDecision('IMPUTE'), 'IMPUTER');
+  });
+});
+
+describe('visibilite du circuit entrant', () => {
+  const incoming = (status: Courier['status']): Courier => ({
+    id: `c-${status}`,
+    direction: 'ENTRANT',
+    internalNumber: '2026/0001/DFM',
+    receptionDate: '2026-08-12',
+    documentDate: '2026-08-12',
+    sender: 'Expediteur',
+    subject: 'Objet du courrier',
+    courierType: 'Courrier general',
+    priority: 'NORMALE',
+    confidentiality: 'PUBLIC',
+    status,
+    registeredBy: secretaire.id,
+    documents: [],
+    decisions: [],
+    assignments: [],
+    createdAt: '2026-08-12T08:00:00Z',
+    updatedAt: '2026-08-12T08:00:00Z',
+  });
+
+  it('cache a la Directrice un courrier seulement enregistre', () => {
+    assert.equal(canViewIncomingCourier(directrice, incoming('ENREGISTRE')), false);
+  });
+
+  it('montre a la Directrice un courrier explicitement transmis', () => {
+    assert.equal(canViewIncomingCourier(directrice, incoming('A_EXAMINER')), true);
   });
 });

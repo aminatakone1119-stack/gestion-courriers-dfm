@@ -18,11 +18,62 @@ export type PermissionDecision = {
 /** Catalogue rôles → permissions (source unique côté app, miroir seed SQL). */
 export const ROLE_PERMISSION_MAP: Record<string, string[]> = {
   SUPER_ADMIN: ['*'],
-  /**
-   * Directrice = mêmes droits applicatifs que Super Admin,
-   * sauf opérations sur les comptes SUPER_ADMIN (filtrés / bloqués côté actions).
-   */
-  DIRECTRICE: ['*'],
+  DIRECTRICE: [
+    'courrier.entrant.lire',
+    'courrier.sortant.lire',
+    'courrier.examiner',
+    'courrier.decider',
+    'courrier.imputer',
+    'courrier.retourner_correction',
+    'courrier.definir_echeance',
+    'courrier.classer_directement',
+    'courrier.reouvrir',
+    'signature.gerer_propre',
+    'signature.appliquer',
+    'dashboard.organisation.lire',
+    'audit.lire',
+    'utilisateur.lire',
+    'utilisateur.creer',
+    'utilisateur.modifier',
+    'utilisateur.desactiver',
+    'utilisateur.reinitialiser_mdp',
+    'role.lire',
+    'role.gerer',
+    'permission.attribuer',
+    'unite.lire',
+    'unite.gerer',
+    'parametre.gerer',
+    'type_courrier.gerer',
+    'workflow.gerer',
+  ],
+  DFM_ADJOINTE: [
+    'courrier.entrant.lire',
+    'courrier.sortant.lire',
+    'courrier.examiner',
+    'courrier.decider',
+    'courrier.imputer',
+    'courrier.retourner_correction',
+    'courrier.definir_echeance',
+    'courrier.classer_directement',
+    'courrier.reouvrir',
+    'signature.gerer_propre',
+    'signature.appliquer',
+    'dashboard.organisation.lire',
+    'audit.lire',
+    'utilisateur.lire',
+    'utilisateur.creer',
+    'utilisateur.modifier',
+    'utilisateur.desactiver',
+    'utilisateur.reinitialiser_mdp',
+    'role.lire',
+    'role.gerer',
+    'permission.attribuer',
+    'unite.lire',
+    'unite.gerer',
+    'parametre.gerer',
+    'type_courrier.gerer',
+    'workflow.gerer',
+  ],
   ADMIN_SECURITE: [
     'utilisateur.lire',
     'utilisateur.creer',
@@ -35,16 +86,6 @@ export const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'parametre.gerer',
     'dashboard.organisation.lire',
     'audit.lire',
-  ],
-  DFM_ADJOINT: [
-    'courrier.examiner',
-    'courrier.decider',
-    'courrier.imputer',
-    'courrier.definir_echeance',
-    'signature.gerer_propre',
-    'signature.appliquer',
-    'dashboard.organisation.lire',
-    'courrier.entrant.lire',
   ],
   SECRETAIRE_COURRIER: [
     'courrier.entrant.lire',
@@ -80,6 +121,12 @@ export const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'traitement.terminer',
     'dashboard.unite.lire',
   ],
+};
+
+/** Permissions volontairement exclues des rôles même lorsqu'ils ont un accès large. */
+export const ROLE_PERMISSION_EXCLUSIONS: Record<string, string[]> = {
+  // L'enregistrement initial relève exclusivement du secrétariat courrier.
+  DIRECTRICE: ['courrier.entrant.creer'],
 };
 
 function resolveDirect(
@@ -123,6 +170,11 @@ export function evaluatePermission(
 
   if (user.roleCode === 'SUPER_ADMIN') {
     return { allowed: true, source: 'SUPER_ADMIN', permissionCode };
+  }
+
+  const excludedRolePerms = ROLE_PERMISSION_EXCLUSIONS[user.roleCode] ?? [];
+  if (excludedRolePerms.includes(permissionCode)) {
+    return { allowed: false, source: 'NONE', permissionCode };
   }
 
   const direct = resolveDirect(directPermissions, permissionCode);

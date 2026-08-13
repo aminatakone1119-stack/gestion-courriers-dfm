@@ -4,14 +4,14 @@ import React, { useState, useEffect, use } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { DfmStore } from '@/lib/mock-store';
-import { getCourierById, recordDirectorDecision } from '@/lib/courier-client';
+import { approveDirectorCourier, getCourierById, recordDirectorDecision } from '@/lib/courier-client';
 import { FICHE_INSTRUCTIONS } from '@/lib/constants';
-import { Courier, Decision, FicheInstructionCode, PriorityLevel, UserProfile } from '@/lib/types';
+import { Courier, Decision, FicheInstructionCode, PriorityLevel } from '@/lib/types';
 
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PriorityBadge } from '@/components/ui/PriorityBadge';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { useCurrentUser } from '@/contexts/AuthContext';
 import {
   FileCheck,
   ArrowLeft,
@@ -27,44 +27,52 @@ import {
   CheckSquare
 } from 'lucide-react';
 
+const DIRECTORATE_RECIPIENTS = [
+  { id: 'DIV_COMPTA_MATIERES', label: 'DCM' },
+  { id: 'DIV_APPRO', label: 'DAMP' },
+  { id: 'DIV_FINANCES', label: 'DF' },
+  { id: 'CDI', label: 'CDI' },
+  { id: 'REGIE_SPECIALE', label: 'Régie spéciale' },
+  { id: 'REGIE_AVANCES', label: "Régie d'avances" },
+  { id: 'SECRETARIAT_PARTICULIER', label: 'Secrétariat particulier' },
+] as const;
+
 export default function DetailExamenPage({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params);
   const courierId = resolvedParams.id;
   const router = useRouter();
 
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const currentUser = useCurrentUser();
   const [courier, setCourier] = useState<Courier | null>(null);
-  const [unitsList, setUnitsList] = useState<Array<{ id: string; name: string; code: string }>>([]);
 
   // Decision Modal State
   const [showDecisionModal, setShowDecisionModal] = useState(false);
 
   // Decision Form State
   const [decisionType, setDecisionType] = useState<Decision['decisionType']>('IMPUTE');
-  const [selectedInstructions, setSelectedInstructions] = useState<FicheInstructionCode[]>([
-    'POUR_ATTRIBUTION',
-    'DISPOSITION_A_PRENDRE',
-  ]);
-  const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>(['DIV_FINANCES']);
+  // La Directrice choisit explicitement chaque consigne : aucune n'est imposée par défaut.
+  const [selectedInstructions, setSelectedInstructions] = useState<FicheInstructionCode[]>([]);
+  const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>([]);
   const [priority, setPriority] = useState<PriorityLevel>('NORMALE');
   const [deadline, setDeadline] = useState('2026-08-15');
-  const [observationDfmAdjoint, setObservationDfmAdjoint] = useState('');
   const [observationDfm, setObservationDfm] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [applySignature, setApplySignature] = useState(false);
 
   // Confirm Modal State
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [quickDecision, setQuickDecision] = useState<'APPROUVE' | 'REJETE' | null>(null);
+  const [quickRejectionReason, setQuickRejectionReason] = useState('');
+  const [quickActionError, setQuickActionError] = useState<string | null>(null);
+  const [approvalDone, setApprovalDone] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
     let cancelled = false;
     const timer = setTimeout(() => {
+      setMounted(true);
       void (async () => {
-        const user = DfmStore.getCurrentUser();
-        if (!cancelled) setCurrentUser(user);
         try {
           const item = await getCourierById(courierId);
           if (!cancelled && item) {
@@ -73,13 +81,6 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
           }
         } catch (err) {
           console.error(err);
-        }
-        try {
-          const { listOrganizationalUnits } = await import('@/lib/org-client');
-          const units = await listOrganizationalUnits();
-          if (!cancelled) setUnitsList(units.map((u) => ({ id: u.id, name: u.name, code: u.code })));
-        } catch {
-          if (!cancelled) setUnitsList(DfmStore.getUnits());
         }
       })();
     }, 0);
@@ -138,7 +139,6 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
         assignedUnitIds: selectedUnitIds,
         priority,
         deadline,
-        observationDfmAdjoint,
         observationDfm,
         rejectionReason,
         applySignature,
@@ -153,7 +153,46 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
     }
   };
 
+  const handleQuickDecision = async () => {
+    if (!quickDecision) return;
+    if (quickDecision === 'REJETE' && !quickRejectionReason.trim()) {
+      setQuickActionError('Un motif de rejet est obligatoire.');
+      return;
+    }
+
+    try {
+      await recordDirectorDecision(courier.id, {
+        decisionType: quickDecision,
+        instructions: [],
+        assignedUnitIds: [],
+        priority: courier.priority,
+        deadline: '',
+        observationDfm: '',
+        rejectionReason: quickDecision === 'REJETE' ? quickRejectionReason.trim() : '',
+        applySignature: false,
+      });
+      setQuickDecision(null);
+      setQuickRejectionReason('');
+      setQuickActionError(null);
+      router.push('/a-examiner');
+    } catch (err: unknown) {
+      setQuickActionError(err instanceof Error ? err.message : 'Erreur lors de la décision.');
+    }
+  };
+
+  const handleApproval = async () => {
+    setQuickActionError(null);
+    try {
+      const updated = await approveDirectorCourier(courier.id);
+      setCourier(updated);
+      setApprovalDone(true);
+    } catch (err: unknown) {
+      setQuickActionError(err instanceof Error ? err.message : 'Erreur lors de l’approbation.');
+    }
+  };
+
   const origDoc = courier.documents[0];
+  const isApproved = approvalDone || courier.decisions.some((decision) => decision.decisionType === 'APPROUVE');
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12 animate-fade-in font-sans">
@@ -180,7 +219,7 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
           </div>
         </div>
 
-        <div className="flex items-center space-x-3 w-full sm:w-auto justify-end">
+        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
           {origDoc && (
             <a
               href={origDoc.fileUrl}
@@ -192,6 +231,29 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
               <span>Télécharger le PDF</span>
             </a>
           )}
+
+          <button
+            type="button"
+            onClick={() => void handleApproval()}
+            disabled={isApproved}
+            className={`px-4 py-2.5 font-bold text-xs rounded-xl shadow-2xs transition-all inline-flex items-center space-x-2 ${isApproved ? 'bg-slate-300 text-slate-600 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'}`}
+          >
+            <CheckCircle className="w-4 h-4" />
+            <span>{isApproved ? 'Approuvé' : 'Approuver'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setQuickActionError(null);
+              setQuickRejectionReason('');
+              setQuickDecision('REJETE');
+            }}
+            className="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-2xs transition-all inline-flex items-center space-x-2 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+            <span>Rejeter</span>
+          </button>
 
           <button
             onClick={() => setShowDecisionModal(true)}
@@ -351,7 +413,7 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
                   <FileCheck className="w-5 h-5 text-[rgb(79,70,229)]" />
                   <span>Fiche de Traitement DFM — N° {courier.internalNumber}</span>
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">Sélectionnez la décision, les consignes et les unités destinataires.</p>
+                <p className="text-xs text-slate-500 mt-0.5">Sélectionnez la décision, les consignes et les structures destinataires.</p>
               </div>
               <button
                 type="button"
@@ -370,16 +432,46 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
               </div>
             )}
 
-            {/* 1. Decision Type Selector */}
+            {/* 1. Imputation de la Directrice */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-800 block">
-                1. Décision Principale de la Direction *
+                1. Imputer à une ou plusieurs structures *
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-1 bg-slate-50 rounded-2xl border border-slate-200">
+                {DIRECTORATE_RECIPIENTS.map((recipient) => {
+                  const isSelected = selectedUnitIds.includes(recipient.id);
+                  return (
+                    <label
+                      key={recipient.id}
+                      className={`flex items-center space-x-2 p-2 rounded-xl text-xs cursor-pointer transition-colors border ${
+                        isSelected
+                          ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-bold'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => {
+                          toggleUnit(recipient.id);
+                          setDecisionType('IMPUTE');
+                        }}
+                        className="rounded border-indigo-300 text-[rgb(79,70,229)] focus:ring-[rgb(79,70,229)]"
+                      />
+                      <span className="truncate">{recipient.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 2. Other Decision Types */}
+            <div className="space-y-2 border-t border-slate-100 pt-4">
+              <label className="text-xs font-bold text-slate-800 block">
+                2. Autre décision principale
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {[
-                  { type: 'IMPUTE', label: 'Imputer aux Unités', color: 'border-[rgb(79,70,229)] bg-indigo-50 text-indigo-900 font-bold' },
-                  { type: 'APPROUVE', label: 'Approuver', color: 'border-emerald-500 bg-emerald-50 text-emerald-900 font-bold' },
-                  { type: 'REJETE', label: 'Rejeter', color: 'border-red-500 bg-red-50 text-red-900 font-bold' },
                   { type: 'VISER_SIGNER', label: 'Viser & Signer', color: 'border-indigo-500 bg-indigo-50 text-indigo-900 font-bold' },
                   { type: 'CORRECTION_REQUISE', label: 'Demander Correction', color: 'border-amber-500 bg-amber-50 text-amber-900 font-bold' },
                   { type: 'CLASSER_DIRECTEMENT', label: 'Classer Directement', color: 'border-slate-500 bg-slate-100 text-slate-900 font-bold' },
@@ -415,10 +507,10 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
               </div>
             )}
 
-            {/* 2. Instructions Grid */}
+            {/* 3. Instructions Grid */}
             <div className="space-y-2 border-t border-slate-100 pt-4">
               <label className="text-xs font-bold text-slate-800 block">
-                2. Consignes Sélectionnées (Référentiel Fiche de Traitement)
+                3. Consignes Sélectionnées (Référentiel Fiche de Traitement)
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {FICHE_INSTRUCTIONS.map((inst) => {
@@ -445,51 +537,8 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
               </div>
             </div>
 
-            {/* 3. Recipient Units Picker */}
-            {decisionType === 'IMPUTE' && (
-              <div className="space-y-2 border-t border-slate-100 pt-4">
-                <label className="text-xs font-bold text-slate-800 block">
-                  3. Structure(s) Destinataire(s) d&apos;Imputation
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-1 bg-slate-50 rounded-2xl border border-slate-200">
-                  {unitsList.filter(u => u.id !== 'DFM').map((unit) => {
-                    const isSelected = selectedUnitIds.includes(unit.id);
-                    return (
-                      <label
-                        key={unit.id}
-                        className={`flex items-center space-x-2 p-2 rounded-xl text-xs cursor-pointer transition-colors border ${
-                          isSelected
-                            ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-bold'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => toggleUnit(unit.id)}
-                          className="rounded border-indigo-300 text-[rgb(79,70,229)] focus:ring-[rgb(79,70,229)]"
-                        />
-                        <span className="truncate">{unit.name}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
             {/* 4. Observations & Priority */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-slate-100 pt-4 text-xs">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-800">Observations DFM / Adjoint</label>
-                <textarea
-                  rows={2}
-                  value={observationDfmAdjoint}
-                  onChange={(e) => setObservationDfmAdjoint(e.target.value)}
-                  placeholder="Consignes particulières DFM/Adjoint..."
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-                />
-              </div>
-
               <div className="space-y-1">
                 <label className="font-bold text-slate-800">Observations Directrice DFM</label>
                 <textarea
@@ -569,6 +618,33 @@ export default function DetailExamenPage({ params }: { params: Promise<{ id: str
               </button>
             </div>
           </form>
+        </div>,
+        document.body
+      )}
+
+      {quickDecision === 'REJETE' && mounted && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Rejeter le courrier</h3>
+              <p className="mt-1 text-xs text-slate-600">Indiquez le motif : la secrétaire recevra la notification.</p>
+            </div>
+            {quickActionError && (
+              <p className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{quickActionError}</p>
+            )}
+            <textarea
+              autoFocus
+              rows={3}
+              value={quickRejectionReason}
+              onChange={(event) => setQuickRejectionReason(event.target.value)}
+              placeholder="Motif du rejet"
+              className="w-full p-3 bg-white border border-red-300 rounded-xl text-xs text-slate-900 focus:ring-2 focus:ring-red-500"
+            />
+            <div className="flex justify-end gap-3 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setQuickDecision(null)} className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-100">Annuler</button>
+              <button type="button" onClick={() => void handleQuickDecision()} className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold">Rejeter</button>
+            </div>
+          </div>
         </div>,
         document.body
       )}

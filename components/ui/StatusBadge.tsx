@@ -4,9 +4,10 @@ import { CourierStatus } from '@/lib/types';
 interface StatusBadgeProps {
   status: CourierStatus;
   size?: 'sm' | 'md';
+  label?: string;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md' }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md', label }) => {
   const getStyle = () => {
     switch (status) {
       case 'BROUILLON':
@@ -23,6 +24,10 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md' })
         return 'bg-orange-100 text-orange-800 border-orange-300';
       case 'EN_ATTENTE_SIGNATURE':
         return 'bg-pink-100 text-pink-800 border-pink-300';
+      case 'PRET_EXPEDITION':
+        return 'bg-amber-100 text-amber-800 border-amber-300';
+      case 'TRANSMIS_UNITES':
+        return 'bg-indigo-100 text-indigo-800 border-indigo-300';
       case 'TERMINE':
         return 'bg-emerald-100 text-emerald-800 border-emerald-300';
       case 'REJETE':
@@ -43,6 +48,8 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md' })
       case 'EN_TRAITEMENT': return 'En Traitement';
       case 'RETOUR_SECRETARIAT': return 'Retour Secrétariat';
       case 'EN_ATTENTE_SIGNATURE': return 'Signature requise';
+      case 'PRET_EXPEDITION': return 'Prêt à expédier';
+      case 'TRANSMIS_UNITES': return 'Transmis aux unités';
       case 'TERMINE': return 'Terminé';
       case 'REJETE': return 'Rejeté';
       case 'ARCHIVE': return 'Archivé';
@@ -55,7 +62,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md' })
   return (
     <span className={`inline-flex items-center rounded-full border ${px} font-medium tracking-wide whitespace-nowrap shadow-xs ${getStyle()}`}>
       <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-current opacity-75"></span>
-      {getLabel()}
+      {label ?? getLabel()}
     </span>
   );
 };

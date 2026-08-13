@@ -2,6 +2,7 @@
 
 import {
   getMySignatureUrlAction,
+  getSignatureUrlForUserAction,
   listOrganizationalUnitsAction,
   updateMyProfileAction,
   uploadMySignatureAction,
@@ -70,4 +71,11 @@ export async function getMySignatureUrl(): Promise<string | null> {
     return result.data;
   }
   return DfmStore.getCurrentUser().signatureUrl ?? null;
+}
+
+export async function getSignatureUrlForUser(userId: string): Promise<string | null> {
+  if (!isSupabaseDataMode()) return DfmStore.getUsers().find((user) => user.id === userId)?.signatureUrl ?? null;
+  const result = await getSignatureUrlForUserAction(userId);
+  if (!result.ok) throw new Error(result.error);
+  return result.data;
 }

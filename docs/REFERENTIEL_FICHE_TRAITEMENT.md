@@ -36,7 +36,6 @@ Champs visibles :
 ## 3. Destinataires ou structures visibles
 
 - La DFM ;
-- Le DFM/Adjoint ;
 - Division des Finances ;
   - Section Étude et Préparation du Budget ;
   - Section Exécution du Budget ;
@@ -100,7 +99,6 @@ La classification définitive doit être validée. Une même consigne peut décl
 
 La fiche prévoit deux zones :
 
-- observations DFM/Adjoint ;
 - observations DFM.
 
 ### Transposition
@@ -141,7 +139,6 @@ L’écran d’examen doit comporter :
 La fiche montre plusieurs structures et consignes mais ne précise pas :
 
 - lesquelles peuvent être sélectionnées simultanément ;
-- si DFM et DFM/Adjoint examinent séquentiellement ou alternativement ;
 - les délais associés ;
 - les règles propres à chaque type ;
 - la différence opérationnelle entre certaines consignes proches.

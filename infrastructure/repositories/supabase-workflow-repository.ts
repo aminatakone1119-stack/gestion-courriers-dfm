@@ -22,7 +22,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
   constructor(private readonly client: Client) {}
 
   async getPublishedByCode(code: string): Promise<WorkflowTemplate | null> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('workflow_templates')
       .select('*')
@@ -37,7 +37,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
   }
 
   async getTemplateById(id: string): Promise<WorkflowTemplate | null> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('workflow_templates')
       .select('*')
@@ -49,7 +49,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
   }
 
   async listTemplates(): Promise<WorkflowTemplate[]> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('workflow_templates')
       .select('*')
@@ -60,7 +60,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
   }
 
   async getInstanceByCourierId(courierId: string): Promise<WorkflowInstance | null> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('workflow_instances')
       .select('*')
@@ -74,7 +74,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     const initial = template.steps.find((s) => s.isInitial) ?? template.steps[0];
     if (!initial) throw new Error('Workflow sans étape initiale');
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('workflow_instances')
       .insert({
@@ -88,7 +88,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
       .single();
     if (error) throw error;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     await (this.client as any)
       .from('couriers')
       .update({
@@ -169,7 +169,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
       });
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error: instErr } = await (this.client as any)
       .from('workflow_instances')
       .update({
@@ -187,6 +187,13 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     };
     if (toStep.mapsToStatus) statusUpdate.status = toStep.mapsToStatus;
     if (toStep.isTerminal) statusUpdate.closed_at = new Date().toISOString();
+
+    // This boundary is not configurable: only the explicit secretariat action
+    // can expose an incoming courier to management.
+    if (actionCode === 'TRANSMETTRE_EXAMEN') {
+      statusUpdate.status = 'A_EXAMINER';
+      statusUpdate.current_step = 'En examen par la Direction';
+    }
 
     // CLASSER maps to REJETE step but should be TERMINE - handle via action
     if (actionCode === 'CLASSER') {
@@ -206,7 +213,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
       statusUpdate.status = 'EN_TRAITEMENT';
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error: courierErr } = await (this.client as any)
       .from('couriers')
       .update(statusUpdate)
@@ -232,7 +239,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     description?: string;
     actorId?: string;
   }): Promise<WorkflowTemplate> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('workflow_templates')
       .insert({
@@ -254,7 +261,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     data: { name?: string; description?: string }
   ): Promise<WorkflowTemplate> {
     const tpl = await this.requireDraft(templateId);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (this.client as any)
       .from('workflow_templates')
       .update({
@@ -271,7 +278,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     step: Omit<WorkflowStep, 'id' | 'templateId'> & { id?: string }
   ): Promise<WorkflowStep> {
     await this.requireDraft(templateId);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const db = this.client as any;
     if (step.id) {
       const { data, error } = await db
@@ -314,14 +321,14 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
   }
 
   async deleteStep(stepId: string): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data: step } = await (this.client as any)
       .from('workflow_steps')
       .select('template_id')
       .eq('id', stepId)
       .maybeSingle();
     if (step) await this.requireDraft(step.template_id);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (this.client as any).from('workflow_steps').delete().eq('id', stepId);
     if (error) throw error;
   }
@@ -331,7 +338,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     transition: Omit<WorkflowTransition, 'id' | 'templateId'> & { id?: string }
   ): Promise<WorkflowTransition> {
     await this.requireDraft(templateId);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const db = this.client as any;
     const row = {
       template_id: templateId,
@@ -360,14 +367,14 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
   }
 
   async deleteTransition(transitionId: string): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data: tr } = await (this.client as any)
       .from('workflow_transitions')
       .select('template_id')
       .eq('id', transitionId)
       .maybeSingle();
     if (tr) await this.requireDraft(tr.template_id);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (this.client as any)
       .from('workflow_transitions')
       .delete()
@@ -381,7 +388,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     if (!tpl.steps.some((s) => s.isInitial)) {
       throw new Error('Une étape initiale est requise');
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (this.client as any)
       .from('workflow_templates')
       .update({
@@ -395,7 +402,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
   }
 
   async archiveTemplate(templateId: string): Promise<WorkflowTemplate> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (this.client as any)
       .from('workflow_templates')
       .update({ status: 'ARCHIVED' })
@@ -408,7 +415,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     const source = await this.getTemplateById(templateId);
     if (!source) throw new Error('Template introuvable');
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data: maxRow } = await (this.client as any)
       .from('workflow_templates')
       .select('version')
@@ -418,7 +425,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
       .maybeSingle();
     const nextVersion = (maxRow?.version ?? source.version) + 1;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data: created, error } = await (this.client as any)
       .from('workflow_templates')
       .insert({
@@ -435,7 +442,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
 
     const stepIdMap = new Map<string, string>();
     for (const step of source.steps) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+       
       const { data: newStep, error: stepErr } = await (this.client as any)
         .from('workflow_steps')
         .insert({
@@ -457,7 +464,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     }
 
     for (const tr of source.transitions) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+       
       const { error: trErr } = await (this.client as any).from('workflow_transitions').insert({
         template_id: created.id,
         from_step_id: stepIdMap.get(tr.fromStepId),
@@ -486,13 +493,13 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
 
   private async hydrateTemplate(row: Record<string, unknown>): Promise<WorkflowTemplate> {
     const id = String(row.id);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data: steps } = await (this.client as any)
       .from('workflow_steps')
       .select('*')
       .eq('template_id', id)
       .order('sort_order');
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data: transitions } = await (this.client as any)
       .from('workflow_transitions')
       .select('*')
@@ -524,7 +531,7 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
     }
   ): Promise<void> {
     const { actor, courierId, payload } = ctx;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const db = this.client as any;
 
     if (effect === 'RECORD_DECISION') {
@@ -539,9 +546,8 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
           decision_type: decisionType,
           priority: payload?.priority ?? 'NORMALE',
           deadline: payload?.deadline ?? null,
-          observation_dfm_adjoint: payload?.observationDfmAdjoint ?? null,
           observation_dfm: payload?.observationDfm ?? null,
-          rejection_reason: payload?.reason ?? null,
+          rejection_reason: payload?.reason ?? payload?.rejectionReason ?? null,
         })
         .select('*')
         .single();
@@ -573,8 +579,21 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
         is_main_recipient: index === 0,
         status: 'ASSIGNEE',
       }));
-      const { error } = await db.from('assignments').insert(rows);
+      const { data: createdAssignments, error } = await db.from('assignments').insert(rows).select('id');
       if (error) throw error;
+
+      const assignmentInstructions = payload?.instructions ?? [];
+      if (assignmentInstructions.length > 0) {
+        const actionRows = (createdAssignments ?? []).flatMap((assignment: { id: string }) =>
+          assignmentInstructions.map((instructionCode) => ({
+            assignment_id: assignment.id,
+            instruction_code: instructionCode,
+            ...instructionActionDefinition(instructionCode),
+          }))
+        );
+        const { error: actionError } = await db.from('assignment_instruction_actions').insert(actionRows);
+        if (actionError) throw actionError;
+      }
 
       if (payload?.priority) {
         await db
@@ -646,14 +665,59 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
           title: payload.attachmentName,
           category: 'REPONSE',
           file_name: payload.attachmentName,
-          file_size: 0,
-          mime_type: 'application/pdf',
-          storage_path: `pending/${courierId}/${payload.attachmentName}`,
+          file_size: payload.attachmentSize ?? 0,
+          mime_type: payload.attachmentMimeType ?? 'application/octet-stream',
+          storage_path: payload.attachmentPath ?? `pending/${courierId}/${payload.attachmentName}`,
           uploaded_by: isUuid(actor.id) ? actor.id : null,
         });
       }
+
+      const { data: assignments, error: assignmentsError } = await db
+        .from('assignments')
+        .select('status')
+        .eq('courier_id', courierId);
+      if (assignmentsError) throw assignmentsError;
+
+      const allCompleted = (assignments ?? []).every(
+        (assignment: { status: string }) =>
+          assignment.status === 'TERMINEE' || assignment.status === 'REJETEE_ERREUR'
+      );
+      if (allCompleted) {
+        const now = new Date().toISOString();
+        const { error: completionError } = await db
+          .from('couriers')
+          .update({
+            status: 'ARCHIVE',
+            closed_at: now,
+            current_step: 'Archivé automatiquement après la fin des traitements',
+          })
+          .eq('id', courierId);
+        if (completionError) throw completionError;
+      }
     }
   }
+}
+
+function instructionActionDefinition(instructionCode: string): { action_label: string; requires_report: boolean } {
+  const definitions: Record<string, { action_label: string; requires_report: boolean }> = {
+    POUR_INFORMATION: { action_label: 'Lecture enregistrée automatiquement', requires_report: false },
+    URGENT: { action_label: 'Priorité appliquée automatiquement', requires_report: false },
+    POUR_ATTRIBUTION: { action_label: 'Attribution enregistrée automatiquement', requires_report: false },
+    A_CLASSER: { action_label: 'Confirmer le classement', requires_report: false },
+    A_DIFFUSER: { action_label: 'Confirmer la diffusion', requires_report: false },
+    A_REMETTRE_A_L_INTERESSE: { action_label: 'Confirmer la remise à l’intéressé', requires_report: false },
+    MEN_PARLER: { action_label: 'Confirmer l’échange avec la Directrice', requires_report: false },
+    ME_RAPPELER: { action_label: 'Confirmer le rappel', requires_report: false },
+    POUR_ELEMENT_REPONSE: { action_label: 'Renseigner l’élément de réponse', requires_report: true },
+    DISPOSITION_A_PRENDRE: { action_label: 'Décrire la disposition prise', requires_report: true },
+    POUR_EXPLOITATION: { action_label: 'Renseigner le résultat de l’exploitation', requires_report: true },
+    A_SUIVRE: { action_label: 'Renseigner le suivi effectué', requires_report: true },
+    POUR_RENDRE_COMPTE: { action_label: 'Envoyer le compte rendu', requires_report: true },
+    A_CORRIGER: { action_label: 'Décrire la correction effectuée', requires_report: true },
+    ETUDE: { action_label: 'Renseigner le résultat de l’étude', requires_report: true },
+    SYNTHESE: { action_label: 'Renseigner la synthèse', requires_report: true },
+  };
+  return definitions[instructionCode] ?? { action_label: 'Réaliser la consigne', requires_report: true };
 }
 
 function mapStep(row: Record<string, unknown>): WorkflowStep {

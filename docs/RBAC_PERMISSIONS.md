@@ -56,7 +56,6 @@ Ces rôles sont des modèles à valider :
 - `ADMIN_SECURITE` ;
 - `SECRETAIRE_COURRIER` ;
 - `DIRECTRICE` ;
-- `DFM_ADJOINT` ;
 - `CHEF_UNITE` ;
 - `AGENT_TRAITEMENT` ;
 - `AUDITEUR_LECTURE`.
@@ -207,7 +206,6 @@ Les divisions et sections ne doivent pas être des rôles. Elles sont des unité
 - autoriser temporairement un agent à examiner un type précis de courrier ;
 - retirer à un chef d’unité la permission d’exporter ;
 - donner à un utilisateur une lecture inter‑unités ;
-- permettre au DFM/Adjoint d’agir pendant une délégation.
 
 ### Champs nécessaires
 

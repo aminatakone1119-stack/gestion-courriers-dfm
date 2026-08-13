@@ -45,25 +45,28 @@ export default function ProfilPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setFullName(activeUser.fullName || '');
-    setEmail(activeUser.email || '');
-    setPhone(activeUser.phone || '');
-    setTitle(activeUser.title || 'Cadre Administratif DFM');
-    setUnitId(activeUser.unitId || 'DFM');
-    setHasActiveSig(Boolean(activeUser.hasActiveSignature));
-    setSignatureUrl(activeUser.signatureUrl || '');
+    const timer = window.setTimeout(() => {
+      setFullName(activeUser.fullName || '');
+      setEmail(activeUser.email || '');
+      setPhone(activeUser.phone || '');
+      setTitle(activeUser.title || 'Cadre Administratif DFM');
+      setUnitId(activeUser.unitId || 'DFM');
+      setHasActiveSig(Boolean(activeUser.hasActiveSignature));
+      setSignatureUrl(activeUser.signatureUrl || '');
 
-    void listOrganizationalUnits()
-      .then(setUnits)
-      .catch(() => setUnits([]));
+      void listOrganizationalUnits()
+        .then(setUnits)
+        .catch(() => setUnits([]));
 
-    if (isSupabaseDataMode()) {
-      void getMySignatureUrl()
-        .then((url) => {
-          if (url) setSignatureUrl(url);
-        })
-        .catch(() => undefined);
-    }
+      if (isSupabaseDataMode()) {
+        void getMySignatureUrl()
+          .then((url) => {
+            if (url) setSignatureUrl(url);
+          })
+          .catch(() => undefined);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [activeUser]);
 
   const handleSignatureFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -1,17 +1,17 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { DfmStore, OrgConfig } from '@/lib/mock-store';
-import { Courier } from '@/lib/types';
 import { roleLabel } from '@/lib/role-labels';
 import { useAuth, useCurrentUser } from '@/contexts/AuthContext';
+import { useNotifications } from '@/contexts/NotificationContext';
 import { DFM_DATA_CHANGED_EVENT } from '@/lib/notify-bus';
 import {
   LayoutDashboard,
   Inbox,
   FileCheck,
+  FileSignature,
   CheckSquare,
   Send,
   Sliders,
@@ -22,7 +22,6 @@ import {
   FilePlus,
   LogOut,
   Building2,
-  Bell,
   Search,
   Clock,
   Archive
@@ -43,13 +42,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const pathname = usePathname();
   const activeUser = useCurrentUser();
-  const { authEnabled, sessionUser, signOut } = useAuth();
-  const [allCouriers, setAllCouriers] = useState<Courier[]>([]);
+  const { signOut } = useAuth();
+  const { notifications, markAsRead } = useNotifications();
   const [orgConfig, setOrgConfig] = useState<OrgConfig>(DfmStore.getOrgConfig());
 
   useEffect(() => {
     const refresh = () => {
-      setAllCouriers(DfmStore.getCouriers());
       setOrgConfig(DfmStore.getOrgConfig());
     };
 
@@ -64,65 +62,143 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [pathname]);
 
-  const handleLogout = () => {
-    if (authEnabled && sessionUser) {
-      void signOut();
-      return;
-    }
-    DfmStore.logout();
-  };
+  useEffect(() => {
+    const notificationIds = notifications
+      .filter((notification) =>
+        !notification.read &&
+        notification.href &&
+        (pathname === notification.href || pathname.startsWith(`${notification.href}/`))
+      )
+      .map((notification) => notification.id);
 
-  const pendingReviewCount = allCouriers.filter(c => c.status === 'A_EXAMINER').length;
-  const pendingUnitCount = allCouriers.filter(c => c.status === 'IMPUTE' || c.status === 'EN_TRAITEMENT').length;
+    if (!notificationIds.length) return;
+    const timer = window.setTimeout(() => {
+      notificationIds.forEach(markAsRead);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [markAsRead, notifications, pathname]);
+
+  const unreadForMenu = (href: string) => {
+    const count = notifications.filter(
+      (notification) =>
+        !notification.read &&
+        notification.href &&
+        (notification.href === href || notification.href.startsWith(`${href}/`))
+    ).length;
+    return count > 0 ? count : undefined;
+  };
+  const isDirection = activeUser.roleCode === 'DIRECTRICE' || activeUser.roleCode === 'DFM_ADJOINTE';
+  const isDirectrice = activeUser.roleCode === 'DIRECTRICE';
 
   // Single continuous menu items list without section delimiters
   const navItems = [
     { title: 'Tableau de bord', href: '/', icon: LayoutDashboard, show: true },
+    {
+      title: 'À examiner',
+      href: '/a-examiner',
+      icon: FileCheck,
+      show: DfmStore.hasPermission(activeUser, 'courrier.examiner'),
+      badge: unreadForMenu('/a-examiner'),
+    },
+    {
+      title: 'À signer',
+      href: '/a-signer',
+      icon: FileSignature,
+      show: isDirectrice && DfmStore.hasPermission(activeUser, 'signature.appliquer'),
+      badge: unreadForMenu('/a-signer'),
+    },
+    {
+      title: 'Suivi des courriers',
+      href: '/suivi-courriers',
+      icon: Search,
+      show: isDirection || activeUser.roleCode === 'SECRETAIRE_COURRIER',
+      badge: unreadForMenu('/suivi-courriers'),
+    },
+    {
+      title: 'Échéances et alertes',
+      href: '/echeances',
+      icon: Clock,
+      show: isDirection || activeUser.roleCode !== 'SECRETAIRE_COURRIER',
+    },
+    {
+      title: 'Courriers Entrants',
+      href: '/courriers-entrants',
+      icon: Inbox,
+      show: DfmStore.hasPermission(activeUser, 'courrier.entrant.lire'),
+      badge: unreadForMenu('/courriers-entrants'),
+    },
+    {
+      title: 'Courriers Sortants',
+      href: '/courriers-sortants',
+      icon: Send,
+      show: DfmStore.hasPermission(activeUser, 'courrier.sortant.lire'),
+      badge: unreadForMenu('/courriers-sortants'),
+    },
     {
       title: 'Enregistrer courrier',
       href: '/courriers-entrants/nouveau',
       icon: FilePlus,
       show: DfmStore.hasPermission(activeUser, 'courrier.entrant.creer'),
     },
-    { title: 'Courriers Entrants', href: '/courriers-entrants', icon: Inbox, show: true },
-    {
-      title: 'À Examiner (Direction)',
-      href: '/a-examiner',
-      icon: FileCheck,
-      badge: pendingReviewCount > 0 ? pendingReviewCount : undefined,
-      show: DfmStore.hasPermission(activeUser, 'courrier.examiner'),
-    },
     {
       title: 'Mes Affectations',
       href: '/affectations',
       icon: CheckSquare,
-      badge: pendingUnitCount > 0 ? pendingUnitCount : undefined,
-      show: true,
+      show: !isDirection,
+      badge: unreadForMenu('/affectations'),
     },
-    { title: 'Courriers Sortants', href: '/courriers-sortants', icon: Send, show: true },
-    { title: 'Recherche', href: '/recherche', icon: Search, show: true },
-    { title: 'Échéances', href: '/echeances', icon: Clock, show: true },
-    { title: 'Archives', href: '/archives', icon: Archive, show: true },
-    { title: 'Notifications', href: '/notifications', icon: Bell, show: true },
+    { title: 'Recherche', href: '/recherche', icon: Search, show: !isDirection },
+    { title: 'Archives', href: '/archives', icon: Archive, show: isDirectrice || !isDirection },
     {
       title: 'Administration',
       href: '/administration',
       icon: ShieldAlert,
       show: DfmStore.hasPermission(activeUser, 'utilisateur.lire'),
+      badge: unreadForMenu('/administration'),
     },
     {
       title: 'Configuration',
       href: '/configuration',
       icon: Sliders,
-      show:
+      show: (
         DfmStore.hasPermission(activeUser, 'type_courrier.gerer') ||
         DfmStore.hasPermission(activeUser, 'workflow.gerer') ||
-        DfmStore.hasPermission(activeUser, 'dashboard.organisation.lire'),
+        DfmStore.hasPermission(activeUser, 'dashboard.organisation.lire')
+      ),
     },
     { title: 'Mon Profil', href: '/parametres/profil', icon: UserCheck2, show: true },
   ];
 
-  const visibleNavItems = navItems.filter(i => i.show);
+  const secretaryMenuOrder: Record<string, number> = {
+    '/': 0,
+    '/courriers-entrants/nouveau': 1,
+    '/courriers-entrants': 2,
+    '/courriers-sortants': 3,
+    '/suivi-courriers': 4,
+    '/recherche': 5,
+    '/archives': 6,
+    '/parametres/profil': 99,
+  };
+  const treatmentUnitMenuOrder: Record<string, number> = {
+    '/': 0,
+    '/affectations': 1,
+    '/echeances': 2,
+    '/courriers-entrants': 3,
+    '/recherche': 4,
+    '/archives': 5,
+    '/parametres/profil': 99,
+  };
+  const isTreatmentUnit = activeUser.roleCode === 'CHEF_UNITE' || activeUser.roleCode === 'AGENT_TRAITEMENT';
+  const visibleNavItems = navItems
+    .filter((item) => item.show)
+    .sort((first, second) => {
+      const order = activeUser.roleCode === 'SECRETAIRE_COURRIER'
+        ? secretaryMenuOrder
+        : isTreatmentUnit
+          ? treatmentUnitMenuOrder
+          : null;
+      return order ? (order[first.href] ?? 50) - (order[second.href] ?? 50) : 0;
+    });
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white text-slate-700 border-r border-slate-200/90 shadow-2xs transition-all duration-300 w-full font-sans">
@@ -130,6 +206,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className={`h-16 flex items-center justify-between px-4 border-b border-slate-100 shrink-0 ${collapsed ? 'justify-center' : ''}`}>
         <div className="flex items-center space-x-2.5 overflow-hidden">
           {orgConfig.logoUrl ? (
+            /* The organization logo can be a user-provided data or blob URL. */
+            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={orgConfig.logoUrl}
               alt="Logo Organisme"
@@ -168,10 +246,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           const Icon = item.icon;
 
           return (
-            <Link
+            <a
               key={item.href}
               href={item.href}
-              onClick={onCloseMobile}
               className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs transition-all group relative ${
                 isActive
                   ? 'bg-[rgb(79,70,229)] text-white font-bold shadow-2xs'
@@ -184,20 +261,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="truncate flex-1">{item.title}</span>
               )}
 
-              {item.badge !== undefined && !collapsed && (
-                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-[rgb(79,70,229)] border border-indigo-100'
-                }`}>
-                  {item.badge}
+              {!collapsed && item.badge && item.badge > 0 && (
+                <span className="min-w-5 rounded-full bg-brand-600 px-1.5 py-0.5 text-center text-[10px] font-bold text-white">
+                  {item.badge > 99 ? '99+' : item.badge}
                 </span>
               )}
 
               {collapsed && (
-                <div className="absolute left-full ml-3 px-3 py-1.5 bg-slate-900 text-white text-xs rounded-lg shadow-xl opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap font-medium">
+                <div className="absolute left-full ml-3 flex items-center gap-2 px-3 py-1.5 bg-slate-900 text-white text-xs rounded-lg shadow-xl opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity z-50 whitespace-nowrap font-medium">
                   {item.title}
+                  {item.badge && item.badge > 0 && (
+                    <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold">{item.badge > 99 ? '99+' : item.badge}</span>
+                  )}
                 </div>
               )}
-            </Link>
+            </a>
           );
         })}
       </nav>
@@ -216,21 +294,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
 
             <button
-              onClick={handleLogout}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-              title="Se déconnecter"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+                type="button"
+                onClick={() => void signOut()}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
+                title="Se déconnecter"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
           </div>
         ) : (
           <button
-            onClick={handleLogout}
-            className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center mx-auto text-slate-500 hover:text-red-600 transition-colors"
-            title="Se Déconnecter"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+              type="button"
+              onClick={() => void signOut()}
+              className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center mx-auto text-slate-500 hover:text-red-600 transition-colors"
+              title="Se Déconnecter"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
         )}
       </div>
     </div>

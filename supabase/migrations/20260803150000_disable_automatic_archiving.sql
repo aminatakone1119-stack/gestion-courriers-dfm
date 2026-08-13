@@ -1,0 +1,2 @@
+-- La fin des traitements clôture le dossier ; l'archivage reste une décision manuelle.
+-- Aucun déclencheur base n'archive automatiquement les dossiers terminés.

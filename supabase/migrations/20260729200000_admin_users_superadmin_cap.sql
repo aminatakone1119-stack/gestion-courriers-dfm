@@ -25,7 +25,10 @@ insert into public.permissions (code, domain, action, description) values
     'reinitialiser_mdp',
     'Réinitialiser le mot de passe d’un autre utilisateur'
   )
-on conflict (code) do update set description = excluded.description;
+on conflict (code) do update set
+  domain = excluded.domain,
+  action = excluded.action,
+  description = excluded.description;
 
 -- Permissions Admin sécurité
 insert into public.role_permissions (role_id, permission_code, default_scope)
@@ -98,6 +101,6 @@ $$;
 
 drop trigger if exists trg_enforce_max_super_admins on public.user_roles;
 create trigger trg_enforce_max_super_admins
-  before insert or update of role_id on public.user_roles
+  before insert or update on public.user_roles
   for each row
   execute function public.enforce_max_super_admins();

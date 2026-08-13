@@ -156,7 +156,7 @@ export async function listMyNotificationsAction(): Promise<ActionResult<DbNotifi
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (ctx.supabase as any)
       .from('app_notifications')
       .select('*')
@@ -190,7 +190,7 @@ export async function createMyNotificationAction(input: {
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (ctx.supabase as any)
       .from('app_notifications')
       .insert({
@@ -224,7 +224,7 @@ export async function markNotificationReadAction(id: string): Promise<ActionResu
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (ctx.supabase as any)
       .from('app_notifications')
       .update({ read_at: new Date().toISOString() })
@@ -241,7 +241,7 @@ export async function markAllNotificationsReadAction(): Promise<ActionResult<tru
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (ctx.supabase as any)
       .from('app_notifications')
       .update({ read_at: new Date().toISOString() })
@@ -258,8 +258,8 @@ export async function archiveCourierAction(courierId: string): Promise<ActionRes
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    assertCan(ctx.actor, 'courrier.entrant.enregistrer');
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    assertCan(ctx.actor, 'courrier.classer_directement');
+     
     const { error } = await (ctx.supabase as any)
       .from('couriers')
       .update({

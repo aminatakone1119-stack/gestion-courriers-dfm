@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
+import Link from 'next/link';
 import {
-  dispatchOutgoingCourier,
-  listIncomingCouriers,
   listOutgoingCouriers,
-  registerOutgoingCourier,
+  dispatchOutgoingCourier,
   updateOutgoingCourier,
+  submitCourierToReview,
 } from '@/lib/courier-client';
 import { useCurrentUser } from '@/contexts/AuthContext';
 import { useDfmDataRefresh } from '@/hooks/use-dfm-data-refresh';
@@ -14,57 +14,68 @@ import { can } from '@/lib/authorization/can';
 import { Courier } from '@/lib/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
-import { Send, FilePlus, Link2, X, AlertCircle, Edit2, Save, Truck } from 'lucide-react';
+import { showError } from '@/lib/ui-feedback';
+import { readCached, writeCached } from '@/lib/client-cache';
+import { Send, FilePlus, X, AlertCircle, Edit2, Save, Truck, Printer, Eye } from 'lucide-react';
 
 export default function CourriersSortantsPage() {
   const activeUser = useCurrentUser();
-  const [outgoingCouriers, setOutgoingCouriers] = useState<Courier[]>([]);
-  const [incomingCouriers, setIncomingCouriers] = useState<Courier[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showCreateModal, setShowCreateModal] = useState(false);
+  const cacheKey = `courriers-sortants:${activeUser.id}`;
+  const [outgoingCouriers, setOutgoingCouriers] = useState<Courier[]>(() => readCached<Courier[]>(cacheKey) ?? []);
+  const [loading, setLoading] = useState(() => readCached<Courier[]>(cacheKey) === null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [showEditModal, setShowEditModal] = useState(false);
   const [editingCourier, setEditingCourier] = useState<Courier | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [recipient, setRecipient] = useState('');
   const [subject, setSubject] = useState('');
-  const [linkedCourierId, setLinkedCourierId] = useState('');
+  const [documentDate, setDocumentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [description, setDescription] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   const [dispatchId, setDispatchId] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     setLoading(true);
-    void Promise.all([listOutgoingCouriers(), listIncomingCouriers()])
-      .then(([out, inc]) => {
+    setLoadError(null);
+    void listOutgoingCouriers()
+      .then((out) => {
         setOutgoingCouriers(out);
-        setIncomingCouriers(inc);
+        writeCached(cacheKey, out);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         setOutgoingCouriers([]);
-        setIncomingCouriers([]);
+        setLoadError(err instanceof Error ? err.message : 'Impossible de charger les courriers sortants.');
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [cacheKey]);
 
   useDfmDataRefresh(refresh);
 
   const canCreate = can(activeUser, 'courrier.sortant.creer');
   const canDispatch = can(activeUser, 'courrier.sortant.expedier');
+  const secretaryStatusLabels: Partial<Record<Courier['status'], string>> = {
+    ENREGISTRE: 'À transmettre',
+    A_EXAMINER: 'En validation par la directrice',
+    EN_ATTENTE_SIGNATURE: 'En signature',
+    PRET_EXPEDITION: 'À expédier',
+    TRANSMIS_UNITES: 'Transmis aux unités',
+    REJETE: 'À reprendre',
+    TERMINE: 'Expédié',
+    ARCHIVE: 'Archivé',
+  };
+  const contextualStatusLabel = (status: Courier['status']) =>
+    activeUser.roleCode === 'SECRETAIRE_COURRIER' ? secretaryStatusLabels[status] : undefined;
 
-  const handleOpenModal = (courierToEdit?: Courier) => {
+  const handleOpenModal = (courierToEdit: Courier) => {
     setFormError(null);
-    if (courierToEdit) {
-      setEditingCourier(courierToEdit);
-      setRecipient(courierToEdit.recipientExternal || '');
-      setSubject(courierToEdit.subject);
-      setLinkedCourierId(courierToEdit.linkedCourierId || '');
-    } else {
-      setEditingCourier(null);
-      setRecipient('');
-      setSubject('');
-      setLinkedCourierId('');
-    }
-    setShowCreateModal(true);
+    setEditingCourier(courierToEdit);
+    setRecipient(courierToEdit.recipientExternal || '');
+    setSubject(courierToEdit.subject);
+    setDocumentDate(courierToEdit.documentDate || new Date().toISOString().slice(0, 10));
+    setDescription(courierToEdit.description || '');
+    setShowEditModal(true);
   };
 
   const handleSaveOutgoing = async (e: React.FormEvent) => {
@@ -82,22 +93,16 @@ export default function CourriersSortantsPage() {
 
     setSubmitting(true);
     try {
-      if (editingCourier) {
-        await updateOutgoingCourier(editingCourier.id, {
-          recipientExternal: recipient.trim(),
-          subject: subject.trim(),
-          linkedCourierId: linkedCourierId || null,
-        });
-      } else {
-        await registerOutgoingCourier({
-          recipientExternal: recipient.trim(),
-          subject: subject.trim(),
-          linkedCourierId: linkedCourierId || undefined,
-          fileName: 'Courrier_Sortant.pdf',
-        });
-      }
+      if (!editingCourier) return;
+      await updateOutgoingCourier(editingCourier.id, {
+        recipientExternal: recipient.trim(),
+        subject: subject.trim(),
+        documentDate,
+        description: description.trim(),
+      });
       refresh();
-      setShowCreateModal(false);
+      setShowEditModal(false);
+      setEditingCourier(null);
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'Échec');
     } finally {
@@ -108,10 +113,10 @@ export default function CourriersSortantsPage() {
   const handleConfirmDispatch = async () => {
     if (!dispatchId) return;
     try {
-      await dispatchOutgoingCourier(dispatchId);
+      await submitCourierToReview(dispatchId);
       refresh();
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Échec expédition');
+      showError(err instanceof Error ? err.message : 'Échec expédition');
     } finally {
       setDispatchId(null);
     }
@@ -129,21 +134,26 @@ export default function CourriersSortantsPage() {
             Gestion des Courriers & Réponses Sortants
           </h1>
           <p className="text-slate-500 text-xs mt-0.5 font-normal">
-            Numérotation SORTANT, liaison entrant et expédition contrôlée.
+            Numérotation sortante, enregistrement et transmission contrôlée.
           </p>
         </div>
 
         {canCreate && (
-          <button
-            type="button"
-            onClick={() => handleOpenModal()}
+          <Link
+            href="/courriers-sortants/nouveau"
             className="inline-flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white font-bold text-xs shadow-2xs transition-all shrink-0"
           >
             <FilePlus className="w-4 h-4" />
             <span>Créer un Courrier Sortant</span>
-          </button>
+          </Link>
         )}
       </div>
+
+      {loadError && (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">
+          Le registre n’a pas pu être chargé : {loadError}
+        </div>
+      )}
 
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden">
         <table className="w-full text-left text-xs table-fixed">
@@ -152,28 +162,27 @@ export default function CourriersSortantsPage() {
               <th className="p-3.5 pl-4 w-44">N° Sortant</th>
               <th className="p-3.5 w-48">Destinataire</th>
               <th className="p-3.5">Objet</th>
-              <th className="p-3.5 w-44">Entrant lié</th>
-              <th className="p-3.5 w-32">Statut</th>
-              <th className="p-3.5 text-right pr-4 w-28">Actions</th>
+              <th className="p-3.5 pr-8 w-40">Statut</th>
+              <th className="p-3.5 pl-4 text-right pr-4 w-32">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 font-medium">
             {loading ? (
               <tr>
-                <td colSpan={6} className="p-8 text-center text-slate-400">
+                <td colSpan={5} className="p-8 text-center text-slate-400">
                   Chargement…
                 </td>
               </tr>
             ) : outgoingCouriers.length === 0 ? (
               <tr>
-                <td colSpan={6} className="p-8 text-center text-slate-400">
+                <td colSpan={5} className="p-8 text-center text-slate-400">
                   Aucun courrier sortant enregistré pour le moment.
                 </td>
               </tr>
             ) : (
               outgoingCouriers.map((c) => {
-                const linked = incomingCouriers.find((i) => i.id === c.linkedCourierId);
-                const editable = c.status !== 'TERMINE' && c.status !== 'ARCHIVE';
+                const editable = c.status === 'ENREGISTRE';
+                const readyToDispatch = c.status === 'PRET_EXPEDITION';
                 return (
                   <tr key={c.id} className="hover:bg-slate-50">
                     <td className="p-3.5 pl-4 font-mono font-bold text-slate-900 truncate">
@@ -188,20 +197,26 @@ export default function CourriersSortantsPage() {
                     <td className="p-3.5 text-slate-700 font-normal truncate" title={c.subject}>
                       {c.subject}
                     </td>
-                    <td className="p-3.5 truncate">
-                      {linked ? (
-                        <span className="inline-flex items-center space-x-1 font-mono text-[11px] text-[rgb(79,70,229)] bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">
-                          <Link2 className="w-3 h-3" />
-                          <span>{linked.internalNumber}</span>
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">Autonome</span>
-                      )}
+                    <td className="p-3.5 pr-8">
+                      <StatusBadge status={c.status} size="sm" label={contextualStatusLabel(c.status)} />
                     </td>
-                    <td className="p-3.5">
-                      <StatusBadge status={c.status} size="sm" />
-                    </td>
-                    <td className="p-3.5 text-right pr-4 space-x-1">
+                    <td className="p-3.5 pl-4 text-right pr-4 space-x-1">
+                      <a
+                        href={`/impression/${c.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="p-1.5 text-slate-500 hover:text-[rgb(79,70,229)] transition-colors rounded-lg hover:bg-slate-100 inline-flex"
+                        title="Imprimer la fiche officielle"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </a>
+                      <Link
+                        href={`/courriers-sortants/${c.id}`}
+                        className="p-1.5 text-slate-500 hover:text-[rgb(79,70,229)] transition-colors rounded-lg hover:bg-slate-100 inline-flex"
+                        title="Voir le détail du courrier"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </Link>
                       {editable && (
                         <button
                           type="button"
@@ -217,7 +232,17 @@ export default function CourriersSortantsPage() {
                           type="button"
                           onClick={() => setDispatchId(c.id)}
                           className="p-1.5 text-emerald-600 hover:bg-emerald-50 transition-colors rounded-lg inline-flex"
-                          title="Expédier"
+                          title="Transmettre à la directrice"
+                        >
+                          <Truck className="w-4 h-4" />
+                        </button>
+                      )}
+                      {readyToDispatch && canDispatch && (
+                        <button
+                          type="button"
+                          onClick={() => void dispatchOutgoingCourier(c.id).then(refresh).catch((error: unknown) => showError(error instanceof Error ? error.message : 'Expédition impossible'))}
+                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 transition-colors rounded-lg inline-flex"
+                          title="Expédier au destinataire"
                         >
                           <Truck className="w-4 h-4" />
                         </button>
@@ -231,7 +256,7 @@ export default function CourriersSortantsPage() {
         </table>
       </div>
 
-      {showCreateModal && (
+      {showEditModal && editingCourier && (
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
           <form
             onSubmit={handleSaveOutgoing}
@@ -241,12 +266,12 @@ export default function CourriersSortantsPage() {
               <h3 className="text-sm font-bold text-slate-900 flex items-center space-x-2">
                 <Send className="w-4 h-4 text-[rgb(79,70,229)]" />
                 <span>
-                  {editingCourier ? 'Modifier le Courrier Sortant' : 'Nouveau Courrier Sortant'}
+                  Modifier le Courrier Sortant
                 </span>
               </h3>
               <button
                 type="button"
-                onClick={() => setShowCreateModal(false)}
+                onClick={() => setShowEditModal(false)}
                 className="p-1 text-slate-400 hover:text-slate-600"
               >
                 <X className="w-4 h-4" />
@@ -260,24 +285,19 @@ export default function CourriersSortantsPage() {
               </div>
             )}
 
-            <div className="space-y-1">
-              <label className="font-bold text-slate-800">Lier à un courrier entrant (optionnel)</label>
-              <select
-                value={linkedCourierId}
-                onChange={(e) => setLinkedCourierId(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
-              >
-                <option value="">— Aucun (autonome) —</option>
-                {incomingCouriers.map((inc) => (
-                  <option key={inc.id} value={inc.id}>
-                    {inc.internalNumber} — {inc.sender} ({inc.subject.substring(0, 30)}…)
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <label className="font-bold text-slate-800">Numéro d&apos;ordre</label>
+                <input disabled value={editingCourier.internalNumber} className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-500" />
+              </div>
+              <div className="space-y-1">
+                <label className="font-bold text-slate-800">Date *</label>
+                <input type="date" required value={documentDate} onChange={(e) => setDocumentDate(e.target.value)} className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+              </div>
             </div>
 
             <div className="space-y-1">
-              <label className="font-bold text-slate-800">Destinataire externe *</label>
+              <label className="font-bold text-slate-800">Destinataire *</label>
               <input
                 type="text"
                 required
@@ -300,10 +320,15 @@ export default function CourriersSortantsPage() {
               />
             </div>
 
+            <div className="space-y-1">
+              <label className="font-bold text-slate-800">Description</label>
+              <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Décrivez le courrier sortant…" className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs" />
+            </div>
+
             <div className="flex items-center justify-end space-x-2 border-t border-slate-100 pt-3">
               <button
                 type="button"
-                onClick={() => setShowCreateModal(false)}
+                onClick={() => setShowEditModal(false)}
                 className="px-4 py-2 border border-slate-200 rounded-xl text-slate-600 font-semibold hover:bg-slate-50"
               >
                 Annuler
@@ -315,11 +340,7 @@ export default function CourriersSortantsPage() {
               >
                 <Save className="w-4 h-4" />
                 <span>
-                  {submitting
-                    ? 'Enregistrement…'
-                    : editingCourier
-                      ? 'Mettre à jour'
-                      : 'Numéroter & Enregistrer'}
+                  {submitting ? 'Enregistrement…' : 'Mettre à jour'}
                 </span>
               </button>
             </div>
@@ -329,9 +350,9 @@ export default function CourriersSortantsPage() {
 
       <ConfirmModal
         isOpen={Boolean(dispatchId)}
-        title="Expédier le courrier"
-        message="Confirmez l'expédition officielle de ce courrier sortant. Le dossier passera au statut Terminé."
-        confirmText="Expédier"
+        title="Transmettre à la directrice"
+        message="Confirmez la transmission de ce courrier sortant à la directrice pour examen et signature."
+        confirmText="Transmettre à la directrice"
         cancelText="Annuler"
         type="info"
         onConfirm={() => void handleConfirmDispatch()}

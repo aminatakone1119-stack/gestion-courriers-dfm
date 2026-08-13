@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
-import Link from 'next/link';
 import { listCouriersToReview } from '@/lib/courier-client';
 import { Courier } from '@/lib/types';
 import { CourierCard } from '@/components/ui/CourierCard';
@@ -13,15 +12,15 @@ import { FileCheck, Search, ShieldAlert, CheckCircle2 } from 'lucide-react';
 
 export default function AExaminerPage() {
   const activeUser = useCurrentUser();
-  const [couriersToReview, setCouriersToReview] = useState<Courier[]>([]);
+  const [couriers, setCouriers] = useState<Courier[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
 
   const refresh = useCallback(() => {
     void listCouriersToReview()
-      .then(setCouriersToReview)
+      .then(setCouriers)
       .catch((err: unknown) => {
         console.error(err);
-        setCouriersToReview([]);
+        setCouriers([]);
       });
   }, []);
 
@@ -42,12 +41,11 @@ export default function AExaminerPage() {
     );
   }
 
-  const filtered = couriersToReview.filter(
-    (c) =>
-      c.internalNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.sender.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.subject.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const matchesSearch = (courier: Courier) =>
+    courier.internalNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    courier.sender.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    courier.subject.toLowerCase().includes(searchTerm.toLowerCase());
+  const pending = couriers.filter((courier) => courier.status === 'A_EXAMINER' && matchesSearch(courier));
 
   return (
     <div className="space-y-5 animate-fade-in">
@@ -58,7 +56,7 @@ export default function AExaminerPage() {
             À examiner
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            {filtered.length} courrier{filtered.length !== 1 ? 's' : ''} en attente
+            {pending.length} courrier{pending.length !== 1 ? 's' : ''} en attente
           </p>
         </div>
         <div className="relative w-full sm:w-72">
@@ -73,7 +71,7 @@ export default function AExaminerPage() {
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {pending.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2">
           <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
           <p className="text-sm font-semibold text-slate-800">Boîte vide</p>
@@ -81,13 +79,14 @@ export default function AExaminerPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((courier) => (
-            <Link key={courier.id} href={`/a-examiner/${courier.id}`}>
+          {pending.map((courier) => (
+            <div key={courier.id}>
               <CourierCard courier={courier} />
-            </Link>
+            </div>
           ))}
         </div>
       )}
+
     </div>
   );
 }

@@ -74,6 +74,7 @@ export type Database = {
           sender: string | null;
           recipient_external: string | null;
           subject: string;
+          description: string | null;
           courier_type: string;
           priority: PriorityLevel;
           confidentiality: ConfidentialityLevel;
@@ -98,6 +99,7 @@ export type Database = {
           sender?: string | null;
           recipient_external?: string | null;
           subject: string;
+          description?: string | null;
           courier_type: string;
           priority?: PriorityLevel;
           confidentiality?: ConfidentialityLevel;

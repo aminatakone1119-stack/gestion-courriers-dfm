@@ -337,6 +337,8 @@ export default function ConfigurationPage() {
               <div className="flex items-center space-x-4 p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
                 <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200 flex items-center justify-center p-2 shrink-0 shadow-2xs overflow-hidden">
                   {orgLogoUrl ? (
+                    /* The logo may be a user-provided data or blob URL, which next/image cannot optimize. */
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={orgLogoUrl} alt="Aperçu Logo" className="w-full h-full object-contain" />
                   ) : (
                     <Building2 className="w-8 h-8 text-[rgb(79,70,229)]" />

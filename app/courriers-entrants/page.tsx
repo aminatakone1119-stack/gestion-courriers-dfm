@@ -2,15 +2,16 @@
 
 import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
-import { listIncomingCouriers, submitCourierToReview } from '@/lib/courier-client';
+import { deleteIncomingCourier, listIncomingCouriers, submitCourierToReview, updateIncomingCourier } from '@/lib/courier-client';
 import { Courier } from '@/lib/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { PriorityBadge } from '@/components/ui/PriorityBadge';
 import { FicheInstructionTag } from '@/components/ui/FicheInstructionTag';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { useCurrentUser } from '@/contexts/AuthContext';
 import { useDfmDataRefresh } from '@/hooks/use-dfm-data-refresh';
 import { can } from '@/lib/authorization/can';
+import { showError } from '@/lib/ui-feedback';
+import { readCached, writeCached } from '@/lib/client-cache';
 import {
   Inbox,
   FilePlus,
@@ -20,40 +21,65 @@ import {
   Send,
   Eye,
   Clock,
+  Pencil, Trash2,
   X
 } from 'lucide-react';
 
 export default function CourriersEntrantsPage() {
   const activeUser = useCurrentUser();
-  const [couriers, setCouriers] = useState<Courier[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = `courriers-entrants:${activeUser.id}`;
+  const [couriers, setCouriers] = useState<Courier[]>(() => readCached<Courier[]>(cacheKey) ?? []);
+  const [loading, setLoading] = useState(() => readCached<Courier[]>(cacheKey) === null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedCourier, setSelectedCourier] = useState<Courier | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editSender, setEditSender] = useState('');
+  const [editSubject, setEditSubject] = useState('');
+  const [editReference, setEditReference] = useState('');
 
   // Confirm Modal State
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [pendingCourierId, setPendingCourierId] = useState<string | null>(null);
+  const [deleteCourierId, setDeleteCourierId] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     setLoading(true);
+    setLoadError(null);
     void listIncomingCouriers()
       .then((rows) => {
         setCouriers(rows);
+        writeCached(cacheKey, rows);
         setSelectedCourier((prev) => (prev ? rows.find((c) => c.id === prev.id) ?? prev : null));
       })
       .catch((err: unknown) => {
         console.error(err);
         setCouriers([]);
+        setLoadError(err instanceof Error ? err.message : 'Impossible de charger les courriers entrants.');
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [cacheKey]);
 
   useDfmDataRefresh(refresh);
 
   const handleRequestSubmitToDirectrice = (id: string) => {
     setPendingCourierId(id);
     setConfirmModalOpen(true);
+  };
+
+  const startEditing = (courier: Courier) => {
+    setEditSender(courier.sender); setEditSubject(courier.subject); setEditReference(courier.externalReference ?? ''); setEditing(true);
+  };
+  const saveEdit = async () => {
+    if (!selectedCourier || !editSender.trim() || !editSubject.trim()) return;
+    const updated = await updateIncomingCourier(selectedCourier.id, {
+      sender: editSender, subject: editSubject, externalReference: editReference,
+      receptionDate: selectedCourier.receptionDate, documentDate: selectedCourier.documentDate,
+      courierType: selectedCourier.courierType, priority: selectedCourier.priority, confidentiality: selectedCourier.confidentiality,
+    });
+    setCouriers((rows) => rows.map((courier) => courier.id === updated.id ? updated : courier));
+    setSelectedCourier(updated); setEditing(false);
   };
 
   const handleConfirmSubmitToDirectrice = async () => {
@@ -65,7 +91,7 @@ export default function CourriersEntrantsPage() {
       if (selectedCourier?.id === pendingCourierId) setSelectedCourier(updated);
     } catch (err: unknown) {
       console.error(err);
-      alert(err instanceof Error ? err.message : 'Échec de la transmission');
+      showError(err instanceof Error ? err.message : 'Échec de la transmission');
     } finally {
       setConfirmModalOpen(false);
       setPendingCourierId(null);
@@ -83,6 +109,44 @@ export default function CourriersEntrantsPage() {
 
     return matchesSearch && matchesStatus;
   });
+
+  type StatusFilter = { value: string; label: string };
+  const statusFiltersByRole: Record<string, StatusFilter[]> = {
+    SECRETAIRE_COURRIER: [
+      { value: 'ALL', label: 'Tous' },
+      { value: 'ENREGISTRE', label: 'À transmettre' },
+      { value: 'A_EXAMINER', label: 'Transmis à la direction' },
+      { value: 'RETOUR_SECRETARIAT', label: 'À corriger' },
+      { value: 'TERMINE', label: 'Classés directement' },
+      { value: 'REJETE', label: 'Sans suite' },
+      { value: 'ARCHIVE', label: 'Archivés' },
+    ],
+    DIRECTRICE: ['ALL', 'A_EXAMINER', 'IMPUTE', 'EN_ATTENTE_SIGNATURE', 'TERMINE', 'REJETE'].map((value) => ({ value, label: value === 'ALL' ? 'Tous' : value })),
+    DFM_ADJOINTE: ['ALL', 'A_EXAMINER', 'IMPUTE', 'EN_ATTENTE_SIGNATURE', 'TERMINE', 'REJETE'].map((value) => ({ value, label: value === 'ALL' ? 'Tous' : value })),
+    CHEF_UNITE: ['ALL', 'IMPUTE', 'EN_TRAITEMENT', 'TERMINE'].map((value) => ({ value, label: value === 'ALL' ? 'Tous' : value })),
+    AGENT_TRAITEMENT: ['ALL', 'IMPUTE', 'EN_TRAITEMENT', 'TERMINE'].map((value) => ({ value, label: value === 'ALL' ? 'Tous' : value })),
+  };
+
+  const handleDelete = async () => {
+    if (!deleteCourierId) return;
+    try {
+      await deleteIncomingCourier(deleteCourierId);
+      setCouriers((rows) => rows.filter((courier) => courier.id !== deleteCourierId));
+      if (selectedCourier?.id === deleteCourierId) setSelectedCourier(null);
+    } catch (err: unknown) { showError(err instanceof Error ? err.message : 'Suppression impossible.'); }
+    finally { setDeleteCourierId(null); }
+  };
+  const visibleStatusFilters = statusFiltersByRole[activeUser.roleCode] ?? ['ALL', 'BROUILLON', 'ENREGISTRE', 'A_EXAMINER', 'IMPUTE', 'EN_TRAITEMENT', 'RETOUR_SECRETARIAT', 'EN_ATTENTE_SIGNATURE', 'TERMINE', 'REJETE', 'ARCHIVE'].map((value) => ({ value, label: value === 'ALL' ? 'Tous' : value }));
+  const secretaryStatusLabels: Partial<Record<Courier['status'], string>> = {
+    ENREGISTRE: 'À transmettre',
+    A_EXAMINER: 'Transmis à la direction',
+    RETOUR_SECRETARIAT: 'À corriger',
+    TERMINE: 'Classé directement',
+    REJETE: 'Sans suite',
+    ARCHIVE: 'Archivé',
+  };
+  const contextualStatusLabel = (status: Courier['status']) =>
+    activeUser.roleCode === 'SECRETAIRE_COURRIER' ? secretaryStatusLabels[status] : undefined;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-10 animate-fade-in font-sans">
@@ -113,6 +177,11 @@ export default function CourriersEntrantsPage() {
       </div>
 
       {/* Filter and Search */}
+      {loadError && (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">
+          Le registre n’a pas pu être chargé : {loadError}
+        </div>
+      )}
       <div className="flex flex-col md:flex-row items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-2xs">
         <div className="relative w-full md:w-80">
           <Search className="absolute left-3.5 top-2.5 w-4 h-4 text-slate-400" />
@@ -128,17 +197,17 @@ export default function CourriersEntrantsPage() {
         <div className="flex items-center space-x-1.5 w-full md:w-auto overflow-x-auto pb-1 md:pb-0">
           <Filter className="w-4 h-4 text-slate-400 shrink-0 mr-1" />
           <span className="text-xs text-slate-500 font-semibold shrink-0">Statut:</span>
-          {['ALL', 'ENREGISTRE', 'A_EXAMINER', 'IMPUTE', 'EN_TRAITEMENT', 'TERMINE', 'REJETE'].map((st) => (
+          {visibleStatusFilters.map((filter) => (
             <button
-              key={st}
-              onClick={() => setSelectedStatus(st)}
+              key={filter.value}
+              onClick={() => setSelectedStatus(filter.value)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                selectedStatus === st
+                selectedStatus === filter.value
                   ? 'bg-[rgb(79,70,229)] text-white shadow-2xs font-bold'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 font-medium'
               }`}
             >
-              {st === 'ALL' ? 'Tous' : st}
+              {filter.label}
             </button>
           ))}
         </div>
@@ -157,21 +226,20 @@ export default function CourriersEntrantsPage() {
                     <th className="p-3.5 w-32">Réf. Expéditeur</th>
                     <th className="p-3.5 w-44">Expéditeur</th>
                     <th className="p-3.5">Objet</th>
-                    <th className="p-3.5 w-28">Statut</th>
-                    <th className="p-3.5 w-28">Priorité</th>
-                    <th className="p-3.5 text-right pr-4 w-20">Action</th>
+                    <th className="p-3.5 pr-8 w-36">Statut</th>
+                    <th className="p-3.5 pl-4 text-right pr-4 w-24">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium">
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-400 text-xs">
+                      <td colSpan={6} className="p-8 text-center text-slate-400 text-xs">
                         Chargement du registre…
                       </td>
                     </tr>
                   ) : filteredCouriers.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-400 text-xs">
+                      <td colSpan={6} className="p-8 text-center text-slate-400 text-xs">
                         Aucun courrier ne correspond à vos critères.
                       </td>
                     </tr>
@@ -188,13 +256,10 @@ export default function CourriersEntrantsPage() {
                         <td className="p-3.5 text-slate-500 truncate" title={c.externalReference}>{c.externalReference || '—'}</td>
                         <td className="p-3.5 text-slate-800 truncate" title={c.sender}>{c.sender}</td>
                         <td className="p-3.5 text-slate-700 truncate font-normal" title={c.subject}>{c.subject}</td>
-                        <td className="p-3.5">
-                          <StatusBadge status={c.status} size="sm" />
+                        <td className="p-3.5 pr-8">
+                          <StatusBadge status={c.status} size="sm" label={contextualStatusLabel(c.status)} />
                         </td>
-                        <td className="p-3.5">
-                          <PriorityBadge priority={c.priority} />
-                        </td>
-                        <td className="p-3.5 text-right pr-4">
+                        <td className="p-3.5 pl-4 text-right pr-4">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -205,6 +270,23 @@ export default function CourriersEntrantsPage() {
                           >
                             <Eye className="w-4 h-4" />
                           </button>
+                          {['ENREGISTRE', 'REJETE'].includes(c.status) && can(activeUser, 'courrier.entrant.modifier_brouillon') && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedCourier(c);
+                                startEditing(c);
+                              }}
+                              className="ml-1 p-1.5 rounded-lg hover:bg-indigo-100 text-indigo-600 transition-colors"
+                              title="Modifier le courrier"
+                              aria-label="Modifier le courrier"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                          )}
+                          {['ENREGISTRE', 'REJETE'].includes(c.status) && can(activeUser, 'courrier.entrant.modifier_brouillon') && (
+                            <button onClick={(e) => { e.stopPropagation(); setDeleteCourierId(c.id); }} className="ml-1 p-1.5 rounded-lg text-red-600 hover:bg-red-50" title="Supprimer le courrier"><Trash2 className="w-4 h-4" /></button>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -240,7 +322,7 @@ export default function CourriersEntrantsPage() {
               <div className="bg-slate-50 p-3 rounded-2xl border border-slate-100 space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-500 font-medium">Statut actuel:</span>
-                  <StatusBadge status={selectedCourier.status} size="sm" />
+                  <StatusBadge status={selectedCourier.status} size="sm" label={contextualStatusLabel(selectedCourier.status)} />
                 </div>
                 <div className="text-[11px] text-slate-600 font-medium flex items-center space-x-1">
                   <Clock className="w-3.5 h-3.5 text-slate-400" />
@@ -329,7 +411,18 @@ export default function CourriersEntrantsPage() {
 
             {/* Bottom Actions */}
             <div className="border-t border-slate-100 pt-4 space-y-2">
-              {selectedCourier.status === 'ENREGISTRE' && can(activeUser, 'courrier.entrant.transmettre_examen') && (
+              {editing && ['ENREGISTRE', 'REJETE'].includes(selectedCourier.status) && (
+                <div className="space-y-2 rounded-2xl bg-indigo-50 p-3 text-xs">
+                  <input value={editSender} onChange={(event) => setEditSender(event.target.value)} placeholder="Expéditeur" className="w-full rounded-lg border border-slate-200 p-2" />
+                  <input value={editReference} onChange={(event) => setEditReference(event.target.value)} placeholder="Référence expéditeur" className="w-full rounded-lg border border-slate-200 p-2" />
+                  <textarea value={editSubject} onChange={(event) => setEditSubject(event.target.value)} placeholder="Objet" className="w-full rounded-lg border border-slate-200 p-2" rows={3} />
+                  <div className="flex justify-end gap-2"><button onClick={() => setEditing(false)} className="rounded-lg px-3 py-2 text-slate-600">Annuler</button><button onClick={() => void saveEdit()} className="rounded-lg bg-indigo-600 px-3 py-2 font-bold text-white">Enregistrer les modifications</button></div>
+                </div>
+              )}
+              {['ENREGISTRE', 'REJETE'].includes(selectedCourier.status) && can(activeUser, 'courrier.entrant.modifier_brouillon') && !editing && (
+                <button onClick={() => startEditing(selectedCourier)} className="w-full py-2.5 border border-indigo-200 text-indigo-700 rounded-xl font-bold text-xs">Modifier le courrier</button>
+              )}
+              {['ENREGISTRE', 'REJETE'].includes(selectedCourier.status) && can(activeUser, 'courrier.entrant.transmettre_examen') && (
                 <button
                   onClick={() => handleRequestSubmitToDirectrice(selectedCourier.id)}
                   className="w-full py-2.5 bg-[rgb(79,70,229)] hover:bg-[#4338CA] text-white rounded-xl font-bold text-xs shadow-2xs transition-colors flex items-center justify-center space-x-2"
@@ -337,6 +430,9 @@ export default function CourriersEntrantsPage() {
                   <Send className="w-4 h-4" />
                   <span>Transmettre à la Directrice</span>
                 </button>
+              )}
+              {['ENREGISTRE', 'REJETE'].includes(selectedCourier.status) && can(activeUser, 'courrier.entrant.modifier_brouillon') && (
+                <button onClick={() => setDeleteCourierId(selectedCourier.id)} className="w-full py-2.5 border border-red-200 text-red-700 rounded-xl font-bold text-xs">Supprimer le courrier</button>
               )}
 
               {selectedCourier.status === 'A_EXAMINER' && can(activeUser, 'courrier.examiner') && (
@@ -364,6 +460,7 @@ export default function CourriersEntrantsPage() {
         onConfirm={handleConfirmSubmitToDirectrice}
         onCancel={() => setConfirmModalOpen(false)}
       />
+      <ConfirmModal isOpen={Boolean(deleteCourierId)} title="Supprimer le courrier" message="Cette suppression est définitive. Voulez-vous continuer ?" confirmText="Supprimer" cancelText="Annuler" type="danger" onConfirm={() => void handleDelete()} onCancel={() => setDeleteCourierId(null)} />
     </div>
   );
 }

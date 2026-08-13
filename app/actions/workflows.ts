@@ -6,9 +6,10 @@ import {
   createWorkflowRepository,
 } from '@/infrastructure/repositories/factory';
 import { loadCurrentActor } from '@/lib/auth/current-actor';
-import { assertCan, ForbiddenError } from '@/lib/authorization/can';
+import { assertCan, can, ForbiddenError } from '@/lib/authorization/can';
 import { isSupabaseDataMode } from '@/lib/data-mode';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { validateFileUpload } from '@/lib/validators';
 import type { RecordDecisionInput } from '@/core/application/ports';
 import type {
   AvailableTransition,
@@ -36,6 +37,43 @@ function err(e: unknown): string {
   if (e instanceof ForbiddenError) return e.message;
   if (e instanceof Error) return e.message;
   return 'Erreur inattendue.';
+}
+
+async function notifySecretariesOfDirectorDecision(
+  supabase: NonNullable<Awaited<ReturnType<typeof createSupabaseServerClient>>>,
+  courier: Courier,
+  decision: RecordDecisionInput
+): Promise<void> {
+  if (decision.decisionType !== 'APPROUVE' && decision.decisionType !== 'REJETE') return;
+
+  // Tables non incluses dans le typage MVP strict.
+   
+  const db = supabase as any;
+  const { data: secretaries, error: secretaryError } = await db
+    .from('user_roles')
+    .select('user_id')
+    .eq('role_id', 'role-secretaire');
+  if (secretaryError) throw secretaryError;
+
+  const approved = decision.decisionType === 'APPROUVE';
+  const title = approved ? 'Courrier approuvé par la Directrice' : 'Courrier rejeté par la Directrice';
+  const message = approved
+    ? `${courier.internalNumber} a été approuvé par la Directrice.`
+    : `${courier.internalNumber} a été rejeté par la Directrice.${decision.rejectionReason ? ` Motif : ${decision.rejectionReason}` : ''}`;
+
+  const recipients = [...new Set((secretaries ?? []).map((row: { user_id: string }) => row.user_id))];
+  if (recipients.length === 0) return;
+
+  const { error: notificationError } = await db.from('app_notifications').insert(
+    recipients.map((userId) => ({
+      user_id: userId,
+      title,
+      message,
+      tone: approved ? 'success' : 'warning',
+      href: '/courriers-entrants',
+    }))
+  );
+  if (notificationError) throw notificationError;
 }
 
 export async function listAvailableTransitionsAction(
@@ -79,7 +117,211 @@ export async function recordDirectorDecisionAction(
   try {
     const repo = createCourierRepository(ctx.supabase);
     const courier = await repo.recordDecision(ctx.actor, courierId, data);
+    // Une notification ne doit jamais annuler une décision déjà enregistrée.
+    try {
+      await notifySecretariesOfDirectorDecision(ctx.supabase, courier, data);
+    } catch (notificationError) {
+      console.error('Notification de décision non envoyée', notificationError);
+    }
     return { ok: true, data: courier };
+  } catch (e) {
+    return { ok: false, error: err(e) };
+  }
+}
+
+export async function completeAssignmentWithAttachmentAction(
+  courierId: string,
+  assignmentId: string,
+  notes: string,
+  attachment?: File | null
+): Promise<ActionResult<Courier>> {
+  const ctx = await requireCtx();
+  if (!ctx.ok) return { ok: false, error: ctx.error };
+  try {
+    // L'autorisation est d'abord liée à l'affectation elle-même. Cela permet
+    // à tout acteur qui a légitimement pu la prendre en charge de la terminer,
+    // même si son rôle ne porte pas la permission globale traitement.terminer.
+    const db = ctx.supabase as any;
+    const { data: assignment, error: assignmentError } = await db
+      .from('assignments')
+      .select('courier_id, unit_id, assigned_user_id, status')
+      .eq('id', assignmentId)
+      .maybeSingle();
+    if (assignmentError || !assignment || assignment.courier_id !== courierId) {
+      return { ok: false, error: 'Affectation introuvable.' };
+    }
+
+    const canCompleteAssignment =
+      assignment.unit_id === ctx.actor.unitId ||
+      assignment.assigned_user_id === ctx.actor.id ||
+      ctx.actor.roleCode === 'DIRECTRICE' ||
+      ctx.actor.roleCode === 'SUPER_ADMIN' ||
+      (ctx.actor.roleCode === 'SECRETAIRE_COURRIER' && assignment.unit_id === 'SECRETARIAT_PARTICULIER');
+    if (!canCompleteAssignment) {
+      return { ok: false, error: 'Cette affectation ne vous est pas attribuée.' };
+    }
+    if (!['RECUE', 'EN_COURS'].includes(assignment.status)) {
+      return { ok: false, error: 'Cette affectation doit d’abord être prise en charge.' };
+    }
+    const { data: pendingActions, error: pendingActionsError } = await db
+      .from('assignment_instruction_actions')
+      .select('id')
+      .eq('assignment_id', assignmentId)
+      .neq('status', 'EXECUTEE')
+      .limit(1);
+    if (pendingActionsError) throw pendingActionsError;
+    if ((pendingActions ?? []).length > 0) {
+      return { ok: false, error: 'Toutes les consignes doivent être exécutées avant de terminer l’affectation.' };
+    }
+
+    const actorForTransition = can(ctx.actor, 'traitement.terminer')
+      ? ctx.actor
+      : {
+          ...ctx.actor,
+          directPermissions: [
+            ...ctx.actor.directPermissions,
+            {
+              permissionCode: 'traitement.terminer',
+              effect: 'ALLOW' as const,
+              scope: 'ASSIGNED' as const,
+              reason: 'Autorisation limitée à l’affectation attribuée',
+            },
+          ],
+        };
+
+    let attachmentPayload: Pick<TransitionPayload, 'attachmentName' | 'attachmentPath' | 'attachmentSize' | 'attachmentMimeType'> = {};
+
+    if (attachment && attachment.size > 0) {
+      const validation = validateFileUpload(attachment);
+      if (!validation.isValid) return { ok: false, error: validation.message ?? 'Fichier invalide.' };
+
+      const safeName = attachment.name.replace(/[^\w.\-()\s]/g, '_');
+      const storagePath = `${ctx.actor.id}/${courierId}/${Date.now()}_${safeName}`;
+      const { error: uploadError } = await ctx.supabase.storage
+        .from('proofs')
+        .upload(storagePath, Buffer.from(await attachment.arrayBuffer()), {
+          contentType: attachment.type || 'application/octet-stream',
+          upsert: false,
+        });
+      if (uploadError) throw uploadError;
+
+      attachmentPayload = {
+        attachmentName: attachment.name,
+        attachmentPath: storagePath,
+        attachmentSize: attachment.size,
+        attachmentMimeType: attachment.type || 'application/octet-stream',
+      };
+    }
+
+    const service = createTransitionService(ctx.supabase);
+    try {
+      await service.applyUnitAction(actorForTransition, courierId, 'TERMINER_TRAITEMENT', {
+        assignmentId,
+        notes,
+        ...attachmentPayload,
+      });
+    } catch (transitionError) {
+      const message = transitionError instanceof Error ? transitionError.message : '';
+      if (!message.includes('Transition TERMINER_TRAITEMENT non disponible')) throw transitionError;
+
+      // Compatibilité avec les affectations dont le statut a été avancé
+      // sans synchroniser l'ancienne instance globale de workflow.
+      const now = new Date().toISOString();
+      const { error: completionError } = await db.from('assignments').update({
+        status: 'TERMINEE',
+        completed_at: now,
+        notes: notes?.trim() || null,
+      }).eq('id', assignmentId);
+      if (completionError) throw completionError;
+
+      if (attachmentPayload.attachmentName) {
+        const { error: documentError } = await db.from('courier_documents').insert({
+          courier_id: courierId,
+          title: attachmentPayload.attachmentName,
+          category: 'PREUVE',
+          file_name: attachmentPayload.attachmentName,
+          file_size: attachmentPayload.attachmentSize ?? 0,
+          mime_type: attachmentPayload.attachmentMimeType ?? 'application/octet-stream',
+          storage_path: attachmentPayload.attachmentPath,
+          uploaded_by: ctx.actor.id,
+        });
+        if (documentError) throw documentError;
+      }
+
+      const { data: remainingAssignments, error: remainingError } = await db
+        .from('assignments')
+        .select('id')
+        .eq('courier_id', courierId)
+        .not('status', 'in', '(TERMINEE,REJETEE_ERREUR)')
+        .limit(1);
+      if (remainingError) throw remainingError;
+
+      const allAssignmentsCompleted = (remainingAssignments ?? []).length === 0;
+      const { error: courierError } = await db.from('couriers').update({
+        status: allAssignmentsCompleted ? 'ARCHIVE' : 'EN_TRAITEMENT',
+        current_step: allAssignmentsCompleted
+          ? 'Archivé automatiquement après la fin des traitements'
+          : 'Autres affectations en cours de traitement',
+        closed_at: allAssignmentsCompleted ? now : null,
+      }).eq('id', courierId);
+      if (courierError) throw courierError;
+
+      await db.from('audit_logs').insert({
+        actor_id: ctx.actor.id,
+        actor_name: ctx.actor.fullName,
+        actor_role: ctx.actor.roleCode,
+        action: 'ASSIGNMENT_COMPLETED',
+        resource_type: 'Assignment',
+        resource_id: assignmentId,
+        details: 'Traitement terminé malgré une instance de workflow historique désynchronisée.',
+      });
+    }
+    const courier = await createCourierRepository(ctx.supabase).getCourierById(courierId);
+    if (!courier) return { ok: false, error: 'Courrier introuvable.' };
+    return { ok: true, data: courier };
+  } catch (e) {
+    return { ok: false, error: err(e) };
+  }
+}
+
+/**
+ * Approbation simple : elle est tracée et notifiée au secrétariat, sans
+ * imputation automatique ni changement de l'emplacement du courrier.
+ */
+export async function approveDirectorCourierAction(
+  courierId: string
+): Promise<ActionResult<Courier>> {
+  const ctx = await requireCtx();
+  if (!ctx.ok) return { ok: false, error: ctx.error };
+
+  try {
+    assertCan(ctx.actor, 'courrier.decider');
+    // Tables non incluses dans le typage MVP strict.
+     
+    const db = ctx.supabase as any;
+    const repo = createCourierRepository(ctx.supabase);
+    const courier = await repo.getCourierById(courierId);
+    if (!courier) return { ok: false, error: 'Courrier introuvable.' };
+
+    const { error: decisionError } = await db.from('decisions').insert({
+      courier_id: courierId,
+      reviewed_by: ctx.actor.id,
+      reviewer_role: ctx.actor.roleCode,
+      decision_type: 'APPROUVE',
+      priority: courier.priority,
+    });
+    if (decisionError) throw decisionError;
+
+    await notifySecretariesOfDirectorDecision(ctx.supabase, courier, {
+      decisionType: 'APPROUVE',
+      instructions: [],
+      assignedUnitIds: [],
+      priority: courier.priority,
+    });
+
+    const updated = await repo.getCourierById(courierId);
+    if (!updated) return { ok: false, error: 'Courrier introuvable.' };
+    return { ok: true, data: updated };
   } catch (e) {
     return { ok: false, error: err(e) };
   }
@@ -276,7 +518,7 @@ export async function listCourierTypesAdminAction(): Promise<
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (ctx.supabase as any)
       .from('courier_types')
       .select('*')
@@ -318,7 +560,7 @@ export async function saveCourierTypeAction(input: {
   try {
     assertCan(ctx.actor, 'type_courrier.gerer');
     const id = input.id || `dt-${input.code.toLowerCase()}`;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (ctx.supabase as any).from('courier_types').upsert({
       id,
       code: input.code,
@@ -342,7 +584,7 @@ export async function listInstructionsAdminAction(): Promise<
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (ctx.supabase as any)
       .from('instruction_definitions')
       .select('*')
@@ -372,7 +614,7 @@ export async function saveInstructionAction(input: {
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
     assertCan(ctx.actor, 'type_courrier.gerer');
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (ctx.supabase as any).from('instruction_definitions').upsert({
       code: input.code,
       label: input.label,

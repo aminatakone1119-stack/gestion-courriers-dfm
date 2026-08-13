@@ -108,7 +108,6 @@ Le système doit soutenir le fonctionnement administratif sans imposer un circui
 
 - Secrétaire / Service courrier ;
 - Directrice de la DFM ;
-- DFM/Adjoint ;
 - Chef du Centre de Documentation et d’Informatique ;
 - Chef de la Division Finances ;
 - Chef de la Division Approvisionnements et Marchés publics ;
@@ -445,7 +444,6 @@ Le MVP est acceptable lorsque :
 ## 14. Risques principaux
 
 - Règles métier non formalisées selon les types de courrier.
-- Ambiguïté sur les responsabilités du DFM/Adjoint.
 - Confusion possible entre signature interne et signature légalement qualifiée.
 - Sur‑automatisation d’un processus qui nécessite parfois une appréciation humaine.
 - Migration historique depuis Excel ou registres non définie.

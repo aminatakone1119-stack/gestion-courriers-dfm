@@ -185,12 +185,7 @@ export default function RecherchePage() {
             type="date"
             value={filters.dateFrom ?? ''}
             onChange={(e) => setFilters((f) => ({ ...f, dateFrom: e.target.value || undefined }))}
-            className="p-2.5 rounded-xl border border-slate-200 bg-slate-50"
-          />
-          <input
-            type="date"
-            value={filters.dateTo ?? ''}
-            onChange={(e) => setFilters((f) => ({ ...f, dateTo: e.target.value || undefined }))}
+            aria-label="Date de début"
             className="p-2.5 rounded-xl border border-slate-200 bg-slate-50"
           />
           <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50">
@@ -200,14 +195,6 @@ export default function RecherchePage() {
               onChange={(e) => setFilters((f) => ({ ...f, overdueOnly: e.target.checked }))}
             />
             En retard seulement
-          </label>
-          <label className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 bg-slate-50">
-            <input
-              type="checkbox"
-              checked={Boolean(filters.linkedOnly)}
-              onChange={(e) => setFilters((f) => ({ ...f, linkedOnly: e.target.checked }))}
-            />
-            Liés entrant↔sortant
           </label>
         </div>
         <button

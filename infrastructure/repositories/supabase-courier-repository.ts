@@ -34,7 +34,7 @@ export class SupabaseCourierRepository implements CourierRepository {
   }
 
   async listIncomingCouriers(): Promise<Courier[]> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('couriers')
       .select('*, courier_documents(*)')
@@ -50,7 +50,7 @@ export class SupabaseCourierRepository implements CourierRepository {
   }
 
   async getCourierById(id: string): Promise<Courier | null> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('couriers')
       .select('*, courier_documents(*)')
@@ -64,7 +64,7 @@ export class SupabaseCourierRepository implements CourierRepository {
   }
 
   async listCourierTypeNames(): Promise<string[]> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('courier_types')
       .select('name')
@@ -81,7 +81,7 @@ export class SupabaseCourierRepository implements CourierRepository {
   /** Aperçu non consommateur de la séquence (lecture next_number). */
   async peekNextInternalNumber(sequenceKey = 'ENTRANT'): Promise<string> {
     const year = new Date().getFullYear();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('numbering_sequences')
       .select('next_number, pad_length, suffix')
@@ -92,9 +92,10 @@ export class SupabaseCourierRepository implements CourierRepository {
     if (error) throw error;
 
     const next = data?.next_number ?? 1;
-    const pad = data?.pad_length ?? 6;
+    const pad = data?.pad_length ?? 4;
     const suffix = data?.suffix ?? 'DFM-MTFPDS';
-    return `${year}/${String(next).padStart(pad, '0')}/${suffix}`;
+    const directionCode = sequenceKey === 'SORTANT' ? 'CS' : 'CE';
+    return `${year}/${directionCode}/N°${String(next).padStart(pad, '0')}/${suffix}`;
   }
 
   async findPotentialDuplicate(
@@ -104,7 +105,7 @@ export class SupabaseCourierRepository implements CourierRepository {
   ): Promise<Courier | null> {
     if (sender.trim().length < 3) return null;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     let query = (this.client as any)
       .from('couriers')
       .select('*, courier_documents(*)')
@@ -172,7 +173,7 @@ export class SupabaseCourierRepository implements CourierRepository {
         await import('@/infrastructure/repositories/supabase-workflow-repository')
       ).SupabaseWorkflowRepository(this.client);
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+       
       const { data: typeRow } = await (this.client as any)
         .from('courier_types')
         .select('default_workflow_id')
@@ -187,6 +188,17 @@ export class SupabaseCourierRepository implements CourierRepository {
       }
       if (template) {
         await wf.startInstance(inserted.id, template);
+
+        // Registration belongs to the secretariat. Workflow configuration must
+        // never expose a new incoming courier to management automatically.
+        const { error: resetStatusError } = await this.client
+          .from('couriers')
+          .update({
+            status: 'ENREGISTRE',
+            current_step: 'Enregistre - En attente de transmission',
+          })
+          .eq('id', inserted.id);
+        if (resetStatusError) throw resetStatusError;
       }
     } catch (wfErr) {
       console.error('Workflow bootstrap failed', wfErr);
@@ -230,6 +242,27 @@ export class SupabaseCourierRepository implements CourierRepository {
   }
 
   async submitToReview(actor: UserProfile, courierId: string): Promise<Courier> {
+    const courier = await this.getCourierById(courierId);
+    if (courier?.direction === 'SORTANT') {
+      assertCan(actor, 'courrier.sortant.enregistrer');
+      if (courier.status !== 'ENREGISTRE') throw new Error('Ce courrier sortant a déjà été transmis.');
+      const { error } = await this.client
+        .from('couriers')
+        .update({ status: 'EN_ATTENTE_SIGNATURE', current_step: 'En attente de signature de la Directrice' })
+        .eq('id', courierId);
+      if (error) throw error;
+      return (await this.getCourierById(courierId))!;
+    }
+    if (courier?.direction === 'ENTRANT' && courier.status === 'REJETE') {
+      assertCan(actor, 'courrier.entrant.transmettre_examen');
+      const { error } = await this.client
+        .from('couriers')
+        .update({ status: 'A_EXAMINER', current_step: 'Renvoyé à la Directrice après correction', closed_at: null })
+        .eq('id', courierId);
+      if (error) throw error;
+      await (this.client as any).from('workflow_instances').update({ state: 'ACTIVE', completed_at: null }).eq('courier_id', courierId);
+      return (await this.getCourierById(courierId))!;
+    }
     const { TransitionService } = await import('@/core/application/transition-service');
     const { SupabaseWorkflowRepository } = await import(
       '@/infrastructure/repositories/supabase-workflow-repository'
@@ -243,6 +276,34 @@ export class SupabaseCourierRepository implements CourierRepository {
     courierId: string,
     data: RecordDecisionInput
   ): Promise<Courier> {
+    // Le rejet est une décision terminale : il ne doit pas échouer si une
+    // ancienne instance de workflow est restée sur une étape intermédiaire.
+    if (data.decisionType === 'REJETE') {
+      assertCan(actor, 'courrier.decider');
+      if (!data.rejectionReason?.trim()) throw new Error('Un motif de rejet est obligatoire.');
+      const existing = await this.getCourierById(courierId);
+      if (!existing) throw new Error('Courrier introuvable.');
+      const db = this.client as any;
+      const { error: decisionError } = await db.from('decisions').insert({
+        courier_id: courierId,
+        reviewed_by: actor.id,
+        reviewer_role: actor.roleCode,
+        decision_type: 'REJETE',
+        priority: data.priority ?? existing.priority,
+        rejection_reason: data.rejectionReason.trim(),
+      });
+      if (decisionError) throw decisionError;
+      const { error: courierError } = await db.from('couriers').update({
+        status: 'REJETE',
+        current_step: `Rejeté par la Directrice — motif : ${data.rejectionReason.trim()}`,
+        closed_at: new Date().toISOString(),
+      }).eq('id', courierId);
+      if (courierError) throw courierError;
+      await db.from('workflow_instances').update({ state: 'COMPLETED', completed_at: new Date().toISOString() }).eq('courier_id', courierId);
+      const updated = await this.getCourierById(courierId);
+      if (!updated) throw new Error('Courrier introuvable après rejet.');
+      return updated;
+    }
     const { TransitionService, resolveActionCodeForDecision } = await import(
       '@/core/application/transition-service'
     );
@@ -260,7 +321,7 @@ export class SupabaseCourierRepository implements CourierRepository {
     status: Extract<Assignment['status'], 'RECUE' | 'EN_COURS' | 'REJETEE_ERREUR'>,
     notes?: string
   ): Promise<Courier> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data: assignment, error } = await (this.client as any)
       .from('assignments')
       .select('courier_id')
@@ -293,7 +354,7 @@ export class SupabaseCourierRepository implements CourierRepository {
     notes: string,
     attachmentName?: string
   ): Promise<Courier> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data: assignment, error } = await (this.client as any)
       .from('assignments')
       .select('courier_id')
@@ -314,7 +375,7 @@ export class SupabaseCourierRepository implements CourierRepository {
   }
 
   async listOutgoingCouriers(): Promise<Courier[]> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (this.client as any)
       .from('couriers')
       .select('*, courier_documents(*)')
@@ -349,6 +410,7 @@ export class SupabaseCourierRepository implements CourierRepository {
         sender: 'Direction des Finances et du Matériel (DFM-MTFPDS)',
         recipient_external: data.recipientExternal,
         subject: data.subject,
+        description: data.description ?? null,
         courier_type: data.courierType ?? 'Note / Réponse Sortante',
         priority: data.priority ?? 'NORMALE',
         confidentiality: data.confidentiality ?? 'PUBLIC',
@@ -356,7 +418,7 @@ export class SupabaseCourierRepository implements CourierRepository {
         registered_by: isUuid(actor.id) ? actor.id : null,
         origin_unit_id: unitId,
         linked_courier_id: data.linkedCourierId || null,
-        current_step: 'Enregistré — prêt à expédier',
+        current_step: 'Enregistré — à transmettre à la Directrice pour signature',
       })
       .select('*')
       .single();
@@ -400,8 +462,8 @@ export class SupabaseCourierRepository implements CourierRepository {
     if (!existing || existing.direction !== 'SORTANT') {
       throw new Error('Courrier sortant introuvable');
     }
-    if (existing.status === 'TERMINE' || existing.status === 'ARCHIVE') {
-      throw new Error('Courrier déjà expédié — modification interdite');
+    if (existing.status !== 'ENREGISTRE') {
+      throw new Error('Ce courrier transmis à la directrice ne peut plus être modifié.');
     }
 
     const { error } = await this.client
@@ -409,6 +471,8 @@ export class SupabaseCourierRepository implements CourierRepository {
       .update({
         recipient_external: data.recipientExternal ?? existing.recipientExternal ?? null,
         subject: data.subject ?? existing.subject,
+        document_date: data.documentDate ?? existing.documentDate ?? null,
+        description: data.description ?? existing.description ?? null,
         linked_courier_id:
           data.linkedCourierId === null
             ? null
@@ -438,7 +502,7 @@ export class SupabaseCourierRepository implements CourierRepository {
     if (!existing || existing.direction !== 'SORTANT') {
       throw new Error('Courrier sortant introuvable');
     }
-    if (existing.status === 'TERMINE') {
+    if (existing.status !== 'PRET_EXPEDITION') {
       throw new Error('Déjà expédié');
     }
 
@@ -490,7 +554,7 @@ export class SupabaseCourierRepository implements CourierRepository {
     const mappedDocs = await Promise.all(docs.map((d) => this.mapDocument(d)));
     const base = mapCourierRow(row, mappedDocs);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const db = this.client as any;
     const { data: decisions } = await db
       .from('decisions')
@@ -504,6 +568,11 @@ export class SupabaseCourierRepository implements CourierRepository {
       .eq('courier_id', row.id)
       .order('assigned_at', { ascending: false });
 
+    const assignmentIds = (assignments ?? []).map((assignment: { id: string }) => assignment.id);
+    const { data: instructionActions } = assignmentIds.length
+      ? await db.from('assignment_instruction_actions').select('*').in('assignment_id', assignmentIds)
+      : { data: [] };
+
     base.decisions = (decisions ?? []).map(
       (d: Record<string, unknown> & { decision_instructions?: Array<{ instruction_code: string }> }) => ({
         id: String(d.id),
@@ -515,9 +584,6 @@ export class SupabaseCourierRepository implements CourierRepository {
         assignedUnitIds: [],
         priority: d.priority as Courier['priority'],
         deadline: d.deadline ? String(d.deadline) : undefined,
-        observationDfmAdjoint: d.observation_dfm_adjoint
-          ? String(d.observation_dfm_adjoint)
-          : undefined,
         observationDfm: d.observation_dfm ? String(d.observation_dfm) : undefined,
         rejectionReason: d.rejection_reason ? String(d.rejection_reason) : undefined,
         createdAt: String(d.created_at),
@@ -545,6 +611,14 @@ export class SupabaseCourierRepository implements CourierRepository {
       completedAt: a.completed_at ? String(a.completed_at) : undefined,
       rejectionReason: a.rejection_reason ? String(a.rejection_reason) : undefined,
       notes: a.notes ? String(a.notes) : undefined,
+      instructionActions: (instructionActions ?? [])
+        .filter((action: { assignment_id: string }) => action.assignment_id === a.id)
+        .map((action: Record<string, unknown>) => ({
+          id: String(action.id), instructionCode: String(action.instruction_code) as NonNullable<Assignment['instructionActions']>[number]['instructionCode'],
+          actionLabel: String(action.action_label), requiresReport: Boolean(action.requires_report),
+          status: action.status as NonNullable<Assignment['instructionActions']>[number]['status'], result: action.result ? String(action.result) : undefined,
+          completedAt: action.completed_at ? String(action.completed_at) : undefined,
+        })),
     }));
 
     return base;
@@ -593,6 +667,7 @@ function mapCourierRow(row: CourierRow, documents: CourierDocument[]): Courier {
     sender: row.sender ?? '',
     recipientExternal: row.recipient_external ?? undefined,
     subject: row.subject,
+    description: row.description ?? undefined,
     courierType: row.courier_type,
     priority: row.priority,
     confidentiality: row.confidentiality,

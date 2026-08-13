@@ -3,7 +3,7 @@ const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'Super Administrateur',
   ADMIN_SECURITE: 'Administrateur',
   DIRECTRICE: 'Directrice',
-  DFM_ADJOINT: 'DFM / Adjoint',
+  DFM_ADJOINTE: 'DFM Adjointe',
   SECRETAIRE_COURRIER: 'Service Courrier',
   CHEF_UNITE: 'Chef d’unité',
   AGENT_TRAITEMENT: 'Agent',

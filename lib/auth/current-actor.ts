@@ -13,7 +13,7 @@ export async function loadCurrentActor(client: Client): Promise<UserProfile | nu
   if (authError || !auth.user) return null;
 
   // Tables hors typage MVP strict (roles / permissions) — accès contrôlé
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   
   const db = client as any;
 
   const { data: profile, error } = await db

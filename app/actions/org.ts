@@ -31,7 +31,7 @@ export async function listOrganizationalUnitsAction(): Promise<
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data, error } = await (ctx.supabase as any)
       .from('organizational_units')
       .select('*')
@@ -64,7 +64,7 @@ export async function updateMyProfileAction(input: {
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error } = await (ctx.supabase as any)
       .from('profiles')
       .update({
@@ -107,7 +107,7 @@ export async function uploadMySignatureAction(
     });
     if (upErr) throw upErr;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { error: profErr } = await (ctx.supabase as any)
       .from('profiles')
       .update({
@@ -134,7 +134,7 @@ export async function getMySignatureUrlAction(): Promise<ActionResult<string | n
   const ctx = await requireCtx();
   if (!ctx.ok) return { ok: false, error: ctx.error };
   try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+     
     const { data: profile } = await (ctx.supabase as any)
       .from('profiles')
       .select('signature_path')
@@ -148,4 +148,16 @@ export async function getMySignatureUrlAction(): Promise<ActionResult<string | n
   } catch (e) {
     return { ok: false, error: err(e) };
   }
+}
+
+export async function getSignatureUrlForUserAction(userId: string): Promise<ActionResult<string | null>> {
+  const ctx = await requireCtx();
+  if (!ctx.ok) return { ok: false, error: ctx.error };
+  try {
+    const { data: profile, error } = await (ctx.supabase as any).from('profiles').select('signature_path, has_active_signature').eq('id', userId).maybeSingle();
+    if (error) throw error;
+    if (!profile?.has_active_signature || !profile.signature_path) return { ok: true, data: null };
+    const { data } = await ctx.supabase.storage.from('signatures').createSignedUrl(profile.signature_path, 3600);
+    return { ok: true, data: data?.signedUrl ?? null };
+  } catch (e) { return { ok: false, error: err(e) }; }
 }

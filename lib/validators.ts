@@ -12,8 +12,8 @@ export const REGEX_PATTERNS = {
   // Mali & International Phone numbers (e.g. +223 70 00 00 00, 70000000, 0022370000000)
   phone: /^(?:\+223|00223)?\s?[5-9]\d{7}$/,
 
-  // DFM Internal Reference Format e.g. "2026/000142/DFM-MTFPDS"
-  internalRef: /^\d{4}\/\d{6}\/[A-Z0-9-]+$/,
+  // DFM Internal Reference Format: CE = entrant, CS = sortant.
+  internalRef: /^\d{4}\/(?:CE|CS)\/N°\d{4}\/[A-Z0-9-]+$/,
 
   // Non-empty trimmed string
   nonEmpty: /\S+/,
@@ -49,7 +49,7 @@ export function validateCourierRef(ref: string): ValidationResult {
     return { isValid: false, message: "La référence de courrier est requise." };
   }
   if (!REGEX_PATTERNS.internalRef.test(ref.trim())) {
-    return { isValid: false, message: "Format attendu: AAAA/000000/ENTITE (ex: 2026/000142/DFM-MTFPDS)." };
+    return { isValid: false, message: "Format attendu: AAAA/CE|CS/N°0000/ENTITE (ex: 2026/CE/N°0001/DFM-MTFPDS)." };
   }
   return { isValid: true };
 }

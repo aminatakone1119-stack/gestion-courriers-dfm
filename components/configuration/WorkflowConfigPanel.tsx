@@ -79,12 +79,15 @@ export function WorkflowConfigPanel() {
   }, [selectedId]);
 
   useEffect(() => {
-    void refresh();
+    const timer = window.setTimeout(() => {
+      void refresh();
+    }, 0);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const canEdit = can(user, 'workflow.creer') || user.roleCode === 'SUPER_ADMIN';
-  const canPublish = can(user, 'workflow.publier') || user.roleCode === 'SUPER_ADMIN';
+  const canEdit = can(user, 'workflow.creer') || can(user, 'workflow.gerer') || user.roleCode === 'SUPER_ADMIN';
+  const canPublish = can(user, 'workflow.publier') || can(user, 'workflow.gerer') || user.roleCode === 'SUPER_ADMIN';
 
   const notify = (msg: string) => {
     setMessage(msg);

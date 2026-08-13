@@ -1,9 +1,13 @@
 import { can } from '@/lib/authorization/can';
+import { getSupabaseEnv } from '@/lib/supabase/env';
 import { emitAppNotification, emitDataChanged } from '@/lib/notify-bus';
 import { COURIER_TYPES, FICHE_INSTRUCTIONS, INITIAL_DOCUMENT_TYPES, MOCK_USERS, ORGANIZATIONAL_UNITS } from './constants';
 import { Assignment, AuditLogEntry, Courier, Decision, DocumentTypeConfig, FicheInstructionCode, PriorityLevel, UserPermission, UserProfile } from './types';
 
-const STORAGE_KEY_COURIERS = 'dfm_courrier_items_v1';
+// Nouvelle collection locale vide : les anciens courriers de démonstration
+// restent ignorés et ne sont pas envoyés vers une base distante.
+const STORAGE_KEY_COURIERS = 'dfm_courrier_items_v2';
+const STORAGE_KEY_COURIERS_RESET = 'dfm_courrier_items_reset_20260810';
 const STORAGE_KEY_USER = 'dfm_courrier_current_user_v1';
 const STORAGE_KEY_AUDIT = 'dfm_courrier_audit_logs_v1';
 const STORAGE_KEY_PERMISSIONS = 'dfm_courrier_direct_perms_v1';
@@ -29,7 +33,7 @@ const INITIAL_COURIERS: Courier[] = [
   {
     id: 'courier-001',
     direction: 'ENTRANT',
-    internalNumber: '2026/000142/DFM-MTFPDS',
+    internalNumber: '2026/CE/N°0003/DFM-MTFPDS',
     externalReference: 'N° 402/USJPB-RECT',
     receptionDate: '2026-07-26',
     documentDate: '2026-07-24',
@@ -66,7 +70,7 @@ const INITIAL_COURIERS: Courier[] = [
   {
     id: 'courier-002',
     direction: 'ENTRANT',
-    internalNumber: '2026/000141/DFM-MTFPDS',
+    internalNumber: '2026/CE/N°0002/DFM-MTFPDS',
     externalReference: 'N° FAC-2026-089',
     receptionDate: '2026-07-25',
     documentDate: '2026-07-22',
@@ -137,7 +141,7 @@ const INITIAL_COURIERS: Courier[] = [
   {
     id: 'courier-003',
     direction: 'ENTRANT',
-    internalNumber: '2026/000140/DFM-MTFPDS',
+    internalNumber: '2026/CE/N°0001/DFM-MTFPDS',
     externalReference: 'N° 1088/MEF-DGB',
     receptionDate: '2026-07-20',
     documentDate: '2026-07-18',
@@ -197,6 +201,29 @@ const INITIAL_COURIERS: Courier[] = [
     createdAt: '2026-07-20T10:00:00Z',
     updatedAt: '2026-07-20T14:10:00Z',
   },
+  {
+    id: 'courier-outgoing-001',
+    direction: 'SORTANT',
+    internalNumber: '2026/CS/N°0001/DFM-MTFPDS',
+    receptionDate: '2026-07-28',
+    documentDate: '2026-07-28',
+    sender: 'Direction des Finances et du Matériel (DFM-MTFPDS)',
+    recipientExternal: 'Monsieur le Directeur Général du Budget',
+    subject: 'Transmission des éléments de cadrage budgétaire 2027',
+    description: 'Projet de courrier sortant préparé par le Secrétariat et en attente de validation de la Direction.',
+    courierType: 'Note / Réponse Sortante',
+    priority: 'NORMALE',
+    confidentiality: 'PUBLIC',
+    status: 'ENREGISTRE',
+    registeredBy: 'user-secretaire',
+    originUnitId: 'SECRETARIAT_COURRIER',
+    currentStep: 'Enregistré — à transmettre à la Directrice pour validation',
+    documents: [],
+    decisions: [],
+    assignments: [],
+    createdAt: '2026-07-28T09:00:00Z',
+    updatedAt: '2026-07-28T09:00:00Z',
+  },
 ];
 
 export class DfmStore {
@@ -250,9 +277,15 @@ export class DfmStore {
     return found;
   }
 
-  /** Synchronise le profil Auth Supabase dans le store (pont de transition). */
+    /** Synchronise le profil Auth Supabase dans le store (pont de transition). */
   static syncAuthProfile(user: UserProfile): void {
     this.setStored(STORAGE_KEY_USER, user);
+
+    if (getSupabaseEnv().isConfigured) {
+      this.setStored(STORAGE_KEY_USERS, [user]);
+      return;
+    }
+
     const list = this.getUsers();
     const index = list.findIndex((u) => u.id === user.id || u.email === user.email);
     if (index >= 0) {
@@ -265,9 +298,13 @@ export class DfmStore {
 
   // Get all Users (Dynamic Storage)
   static getUsers(): UserProfile[] {
+    if (getSupabaseEnv().isConfigured) {
+      const current = this.getStored<UserProfile | null>(STORAGE_KEY_USER, null);
+      return current ? [current] : [];
+    }
+
     return this.getStored<UserProfile[]>(STORAGE_KEY_USERS, MOCK_USERS);
   }
-
   static saveUser(user: UserProfile): void {
     const list = this.getUsers();
     const index = list.findIndex(u => u.id === user.id);
@@ -453,11 +490,31 @@ export class DfmStore {
 
   // Couriers CRUD
   static getCouriers(): Courier[] {
-    return this.getStored<Courier[]>(STORAGE_KEY_COURIERS, INITIAL_COURIERS);
+    // En mode local, un registre absent ou vide est initialisé avec les exemples
+    // de départ. Les courriers réellement saisis prennent ensuite le relais.
+    if (typeof window !== 'undefined' && !localStorage.getItem(STORAGE_KEY_COURIERS_RESET)) {
+      localStorage.removeItem(STORAGE_KEY_COURIERS);
+      localStorage.setItem(STORAGE_KEY_COURIERS_RESET, 'done');
+    }
+    const stored = this.getStored<Courier[] | null>(STORAGE_KEY_COURIERS, null);
+    return stored ?? [];
   }
 
   static getCourierById(id: string): Courier | undefined {
     return this.getCouriers().find(c => c.id === id);
+  }
+
+  static archiveCourier(courierId: string): Courier {
+    const courier = this.getCourierById(courierId);
+    if (!courier) throw new Error('Courrier introuvable');
+    if (courier.status !== 'TERMINE') throw new Error('Seuls les courriers terminés peuvent être archivés');
+    const now = new Date().toISOString();
+    courier.status = 'ARCHIVE';
+    courier.currentStep = 'Archivé manuellement';
+    courier.closedAt = courier.closedAt ?? now;
+    courier.updatedAt = now;
+    this.saveCourier(courier);
+    return courier;
   }
 
   static saveCourier(courier: Courier): void {
@@ -471,13 +528,21 @@ export class DfmStore {
     this.setStored(STORAGE_KEY_COURIERS, list);
   }
 
-  // Generate Next Sequential Internal Number e.g. "2026/000143/DFM-MTFPDS"
-  static generateInternalNumber(): string {
+  // Generate an independent annual sequence for incoming (CE) and outgoing (CS) mail.
+  static generateInternalNumber(direction: Courier['direction'] = 'ENTRANT'): string {
     const year = new Date().getFullYear();
+    const directionCode = direction === 'SORTANT' ? 'CS' : 'CE';
     const list = this.getCouriers();
-    const count = list.length + 143;
-    const numStr = String(count).padStart(6, '0');
-    return `${year}/${numStr}/DFM-MTFPDS`;
+    const highestNumber = list
+      .filter((courier) => courier.direction === direction && courier.internalNumber.startsWith(`${year}/`))
+      .map((courier) => {
+        const match = courier.internalNumber.match(/N°(\d+)/);
+        return match ? Number(match[1]) : Number(courier.internalNumber.split('/')[1]);
+      })
+      .filter(Number.isFinite)
+      .reduce((highest, value) => Math.max(highest, value), 0);
+    const numStr = String(highestNumber + 1).padStart(4, '0');
+    return `${year}/${directionCode}/N°${numStr}/DFM-MTFPDS`;
   }
 
   // Duplicate check for incoming mail
@@ -571,6 +636,9 @@ export class DfmStore {
   static submitToDirectrice(courierId: string): Courier {
     const courier = this.getCourierById(courierId);
     if (!courier) throw new Error('Courrier introuvable');
+    if (courier.direction !== 'ENTRANT' || courier.status !== 'ENREGISTRE') {
+      throw new Error('Seul un courrier enregistre et non transmis peut etre envoye a la Direction.');
+    }
 
     const currentUser = this.getCurrentUser();
     courier.status = 'A_EXAMINER';
@@ -607,7 +675,6 @@ export class DfmStore {
       assignedUnitIds: string[];
       priority: PriorityLevel;
       deadline?: string;
-      observationDfmAdjoint?: string;
       observationDfm?: string;
       rejectionReason?: string;
       applySignature?: boolean;
@@ -629,7 +696,6 @@ export class DfmStore {
       assignedUnitIds: decisionData.assignedUnitIds,
       priority: decisionData.priority,
       deadline: decisionData.deadline,
-      observationDfmAdjoint: decisionData.observationDfmAdjoint,
       observationDfm: decisionData.observationDfm,
       rejectionReason: decisionData.rejectionReason,
       createdAt: now,
@@ -707,6 +773,95 @@ export class DfmStore {
     return courier;
   }
 
+  static signOutgoingCourier(courierId: string, destination: 'SECRETARIAT' | 'UNITES', unitIds: string[] = []): Courier {
+    const courier = this.getCourierById(courierId);
+    if (!courier || courier.direction !== 'SORTANT') throw new Error('Courrier sortant introuvable');
+    if (courier.status !== 'EN_ATTENTE_SIGNATURE') throw new Error('Ce courrier n’est pas en attente de signature.');
+    if (destination === 'UNITES' && unitIds.length === 0) throw new Error('Sélectionnez au moins une unité destinataire.');
+
+    const currentUser = this.getCurrentUser();
+    const now = new Date().toISOString();
+    const decisionId = `dec-sign-${Date.now()}`;
+    courier.decisions.unshift({
+      id: decisionId,
+      courierId,
+      reviewedBy: currentUser.id,
+      reviewerRole: currentUser.roleCode,
+      decisionType: 'VISER_SIGNER',
+      instructions: [],
+      assignedUnitIds: destination === 'UNITES' ? unitIds : [],
+      priority: courier.priority,
+      createdAt: now,
+    });
+
+    if (courier.documents[0]) {
+      const original = courier.documents[0];
+      courier.documents.unshift({
+        ...original,
+        id: `doc-signed-${Date.now()}`,
+        title: `Signé — ${original.title}`,
+        category: 'VERSION_SIGNEE',
+        fileName: `SIGNE_${original.fileName}`,
+        version: original.version + 1,
+        signedBy: currentUser.fullName,
+        signedAt: now,
+        uploadedAt: now,
+      });
+    }
+
+    if (destination === 'UNITES') {
+      courier.assignments.push(...unitIds.map((unitId, index) => ({
+        id: `ass-sign-${Date.now()}-${index}`,
+        courierId,
+        decisionId,
+        unitId,
+        isMainRecipient: index === 0,
+        status: 'ASSIGNEE' as const,
+        assignedAt: now,
+      })));
+    }
+
+    courier.status = destination === 'SECRETARIAT' ? 'PRET_EXPEDITION' : 'TRANSMIS_UNITES';
+    courier.currentStep = destination === 'SECRETARIAT'
+      ? 'Signé par la Directrice — à expédier par le Secrétariat'
+      : 'Signé par la Directrice — transmis aux unités';
+    courier.updatedAt = now;
+    this.saveCourier(courier);
+    return courier;
+  }
+
+  /** Enregistre une approbation sans déplacer le courrier ni créer d'affectation. */
+  static approveCourier(courierId: string): Courier {
+    const courier = this.getCourierById(courierId);
+    if (!courier) throw new Error('Courrier introuvable');
+
+    const currentUser = this.getCurrentUser();
+    const now = new Date().toISOString();
+    courier.decisions.unshift({
+      id: `dec-${Date.now()}`,
+      courierId,
+      reviewedBy: currentUser.id,
+      reviewerRole: currentUser.fullName,
+      decisionType: 'APPROUVE',
+      instructions: [],
+      assignedUnitIds: [],
+      priority: courier.priority,
+      createdAt: now,
+    });
+    courier.updatedAt = now;
+    this.saveCourier(courier);
+    this.addAuditEntry(
+      currentUser.id,
+      currentUser.fullName,
+      currentUser.roleCode,
+      'COURIER_APPROVED',
+      'Courier',
+      courier.id,
+      `Courrier ${courier.internalNumber} approuvé par ${currentUser.fullName}`
+    );
+    return courier;
+  }
+
   // Unit Acknowledge Assignment
   static acknowledgeAssignment(assignmentId: string, status: 'RECUE' | 'EN_COURS' | 'REJETEE_ERREUR', notes?: string): Courier {
     const couriers = this.getCouriers();
@@ -725,6 +880,13 @@ export class DfmStore {
         if (notes) ass.notes = notes;
 
         if (status === 'EN_COURS') {
+          ass.instructionActions?.forEach((action) => {
+            if (['POUR_INFORMATION', 'URGENT', 'POUR_ATTRIBUTION'].includes(action.instructionCode)) {
+              action.status = 'EXECUTEE';
+              action.result = 'Exécutée automatiquement lors de la prise en charge.';
+              action.completedAt = now;
+            }
+          });
           c.status = 'EN_TRAITEMENT';
           c.currentStep = `En traitement dans l'unité ${ass.unitId}`;
         } else if (status === 'REJETEE_ERREUR') {
@@ -741,7 +903,7 @@ export class DfmStore {
           'ASSIGNMENT_ACKNOWLEDGED',
           'Assignment',
           assignmentId,
-          `Accusé de réception/prise en charge [${status}] par ${currentUser.fullName}`
+          `Prise en charge [${status}] par ${currentUser.fullName}`
         );
 
         emitAppNotification({
@@ -795,8 +957,8 @@ export class DfmStore {
         // Check if all main assignments completed
         const allCompleted = c.assignments.every(a => a.status === 'TERMINEE' || a.status === 'REJETEE_ERREUR');
         if (allCompleted) {
-          c.status = 'TERMINE';
-          c.currentStep = 'Traitement terminé par les unités';
+          c.status = 'ARCHIVE';
+          c.currentStep = 'Archivé automatiquement après la fin des traitements';
           c.closedAt = now;
         }
 
@@ -838,7 +1000,7 @@ export class DfmStore {
         action: 'COURIER_REGISTERED',
         resourceType: 'Courier',
         resourceId: 'courier-001',
-        details: 'Enregistrement initial du courrier 2026/000142/DFM-MTFPDS',
+        details: 'Enregistrement initial du courrier 2026/0003/DFM-MTFPDS',
         timestamp: '2026-07-26T09:15:00Z',
       },
       {

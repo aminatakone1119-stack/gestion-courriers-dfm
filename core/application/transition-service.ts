@@ -25,8 +25,19 @@ export class TransitionService {
   }
 
   async submitToReview(actor: UserProfile, courierId: string): Promise<Courier> {
+    assertCan(actor, 'courrier.entrant.transmettre_examen');
+    const before = await this.couriers.getCourierById(courierId);
+    if (!before || before.direction !== 'ENTRANT') {
+      throw new Error('Courrier entrant introuvable');
+    }
+    if (before.status !== 'ENREGISTRE') {
+      throw new Error('Seul un courrier enregistre et non transmis peut etre envoye a la Direction.');
+    }
     await this.workflows.applyTransition(actor, courierId, 'TRANSMETTRE_EXAMEN');
     const courier = await this.couriers.getCourierById(courierId);
+    if (courier && courier.status !== 'A_EXAMINER') {
+      throw new Error('Le workflow de transmission doit aboutir au statut A_EXAMINER.');
+    }
     if (!courier) throw new Error('Courrier introuvable après transition');
     return courier;
   }
@@ -43,7 +54,6 @@ export class TransitionService {
       assignedUnitIds: data.assignedUnitIds,
       priority: data.priority,
       deadline: data.deadline,
-      observationDfmAdjoint: data.observationDfmAdjoint,
       observationDfm: data.observationDfm,
       reason: data.rejectionReason,
       applySignature: data.applySignature,

@@ -200,7 +200,7 @@ create table if not exists public.numbering_sequences (
   prefix text not null default '',
   suffix text not null default 'DFM-MTFPDS',
   next_number integer not null default 1,
-  pad_length integer not null default 6,
+  pad_length integer not null default 4,
   active boolean not null default true,
   unique (sequence_key, year)
 );
@@ -262,7 +262,6 @@ create table if not exists public.decisions (
   decision_type public.decision_type not null,
   priority public.priority_level not null default 'NORMALE',
   deadline date,
-  observation_dfm_adjoint text,
   observation_dfm text,
   rejection_reason text,
   created_at timestamptz not null default now()

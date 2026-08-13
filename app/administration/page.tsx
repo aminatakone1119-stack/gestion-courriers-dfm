@@ -101,8 +101,11 @@ export default function AdministrationPage() {
   }, [supabaseMode, authUser.roleCode]);
 
   useEffect(() => {
-    setMounted(true);
-    void refresh();
+    const timer = window.setTimeout(() => {
+      setMounted(true);
+      void refresh();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [refresh]);
 
   const canManage = can(activeUser, 'utilisateur.lire');

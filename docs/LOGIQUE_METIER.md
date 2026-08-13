@@ -65,7 +65,7 @@ Transmettre le dossier complet à l’autorité chargée de l’examen.
 ### Règles
 
 - Le courrier doit être enregistré et complet.
-- Le destinataire d’examen est déterminé par le workflow : Directrice, DFM/Adjoint ou délégataire autorisé.
+- Le destinataire d’examen est déterminé par le workflow : la Directrice ou un délégataire autorisé.
 - La soumission verrouille la version examinée du document.
 - Le système enregistre la date de soumission et l’auteur.
 - Une notification est créée.

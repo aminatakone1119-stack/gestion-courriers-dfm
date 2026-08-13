@@ -13,6 +13,7 @@ export type RegisterIncomingInput = {
   receptionDate: string;
   documentDate: string;
   subject: string;
+  description?: string;
   courierType: string;
   priority: PriorityLevel;
   confidentiality: 'PUBLIC' | 'RESTREINT' | 'CONFIDENTIEL';
@@ -22,6 +23,7 @@ export type RegisterIncomingInput = {
 export type RegisterOutgoingInput = {
   recipientExternal: string;
   subject: string;
+  description?: string;
   linkedCourierId?: string;
   documentDate?: string;
   courierType?: string;
@@ -33,6 +35,8 @@ export type RegisterOutgoingInput = {
 export type UpdateOutgoingInput = {
   recipientExternal?: string;
   subject?: string;
+  documentDate?: string;
+  description?: string;
   linkedCourierId?: string | null;
   priority?: PriorityLevel;
 };
@@ -43,7 +47,6 @@ export type RecordDecisionInput = {
   assignedUnitIds: string[];
   priority: PriorityLevel;
   deadline?: string;
-  observationDfmAdjoint?: string;
   observationDfm?: string;
   rejectionReason?: string;
   applySignature?: boolean;

@@ -28,6 +28,19 @@ export class MockCourierRepository implements CourierRepository {
   }
 
   async submitToReview(actor: UserProfile, courierId: string) {
+    const courier = DfmStore.getCourierById(courierId);
+    if (courier?.direction === 'SORTANT') {
+      assertCan(actor, 'courrier.sortant.enregistrer');
+      if (courier.status !== 'ENREGISTRE') throw new Error('Ce courrier sortant a déjà été transmis.');
+      const updated = {
+        ...courier,
+        status: 'EN_ATTENTE_SIGNATURE' as const,
+        currentStep: 'En attente de signature de la Directrice',
+        updatedAt: new Date().toISOString(),
+      };
+      DfmStore.saveCourier(updated);
+      return updated;
+    }
     assertCan(actor, 'courrier.entrant.transmettre_examen');
     return DfmStore.submitToDirectrice(courierId);
   }
@@ -68,8 +81,7 @@ export class MockCourierRepository implements CourierRepository {
   async registerOutgoing(actor: UserProfile, data: RegisterOutgoingInput) {
     assertCan(actor, 'courrier.sortant.creer');
     const now = new Date().toISOString();
-    const count = DfmStore.getCouriers().filter((c) => c.direction === 'SORTANT').length + 1;
-    const internalNumber = `${new Date().getFullYear()}/${String(count).padStart(6, '0')}/DFM-MTFPDS`;
+    const internalNumber = DfmStore.generateInternalNumber('SORTANT');
     const courier = {
       id: `sortant-${Date.now()}`,
       direction: 'SORTANT' as const,
@@ -79,6 +91,7 @@ export class MockCourierRepository implements CourierRepository {
       sender: 'Direction des Finances et du Matériel (DFM-MTFPDS)',
       recipientExternal: data.recipientExternal,
       subject: data.subject,
+      description: data.description,
       courierType: data.courierType ?? 'Note / Réponse Sortante',
       priority: data.priority ?? ('NORMALE' as const),
       confidentiality: data.confidentiality ?? ('PUBLIC' as const),
@@ -116,7 +129,7 @@ export class MockCourierRepository implements CourierRepository {
     assertCan(actor, 'courrier.sortant.enregistrer');
     const c = DfmStore.getCourierById(courierId);
     if (!c || c.direction !== 'SORTANT') throw new Error('Courrier sortant introuvable');
-    if (c.status === 'TERMINE') throw new Error('Déjà expédié');
+    if (c.status !== 'ENREGISTRE') throw new Error('Ce courrier transmis à la directrice ne peut plus être modifié.');
     const updated = {
       ...c,
       recipientExternal: data.recipientExternal ?? c.recipientExternal,
@@ -134,6 +147,7 @@ export class MockCourierRepository implements CourierRepository {
     assertCan(actor, 'courrier.sortant.expedier');
     const c = DfmStore.getCourierById(courierId);
     if (!c || c.direction !== 'SORTANT') throw new Error('Courrier sortant introuvable');
+    if (c.status !== 'PRET_EXPEDITION') throw new Error('Ce courrier doit être signé avant expédition.');
     const updated = {
       ...c,
       status: 'TERMINE' as const,

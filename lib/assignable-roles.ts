@@ -2,7 +2,7 @@
 export const ASSIGNABLE_ROLE_CODES = [
   'ADMIN_SECURITE',
   'DIRECTRICE',
-  'DFM_ADJOINT',
+  'DFM_ADJOINTE',
   'SECRETAIRE_COURRIER',
   'CHEF_UNITE',
   'AGENT_TRAITEMENT',
@@ -14,7 +14,7 @@ export const ROLE_ID_BY_CODE: Record<string, string> = {
   SUPER_ADMIN: 'role-super-admin',
   ADMIN_SECURITE: 'role-admin-securite',
   DIRECTRICE: 'role-directrice',
-  DFM_ADJOINT: 'role-dfm-adjoint',
+  DFM_ADJOINTE: 'role-dfm-adjointe',
   SECRETAIRE_COURRIER: 'role-secretaire',
   CHEF_UNITE: 'role-chef-unite',
   AGENT_TRAITEMENT: 'role-agent-traitement',

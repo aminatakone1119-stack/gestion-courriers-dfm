@@ -13,7 +13,6 @@ Les réponses validées doivent être intégrées dans le cahier des charges, pu
 ## A. Organisation et acteurs
 
 1. **P0** Quelle est la liste officielle et actuelle des directions, divisions, sections, régies et secrétariats devant apparaître dans l’application ?
-2. **P0** Quel est précisément le rôle du DFM/Adjoint dans l’examen : avant la Directrice, après elle, à sa place ou seulement pour certains courriers ?
 3. **P0** Qui peut administrer les utilisateurs, rôles, permissions et unités ?
 4. **P1** Un utilisateur peut‑il appartenir à plusieurs unités ou assurer plusieurs fonctions ?
 5. **P1** Existe‑t‑il plusieurs secrétaires ou agents du Service courrier travaillant en parallèle ?
@@ -68,7 +67,6 @@ Les réponses validées doivent être intégrées dans le cahier des charges, pu
 ## E. Directrice, décision et signature
 
 36. **P0** La signature attendue est‑elle un visa interne ou doit‑elle avoir une valeur juridique de signature électronique certifiée ?
-37. **P0** La Directrice peut‑elle déléguer l’examen et/ou la signature au DFM/Adjoint ?
 38. **P0** Qui valide l’activation de la signature d’un utilisateur ?
 39. **P1** Quels formats sont acceptés : dessin, image PNG, signature scannée, certificat ?
 40. **P1** La signature doit‑elle être placée à une position choisie ou dans une zone prédéfinie du modèle ?

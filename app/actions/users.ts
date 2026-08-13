@@ -37,7 +37,7 @@ function requireAdminClient() {
   const admin = createSupabaseAdminClient();
   if (!admin) throw new Error('SUPABASE_SERVICE_ROLE_KEY manquante côté serveur.');
   // Tables roles / user_roles hors typage MVP strict
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   
   return admin as any;
 }
 
@@ -62,7 +62,7 @@ async function getUserRoleCode(
     .eq('user_id', userId)
     .limit(1)
     .maybeSingle();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+   
   return (data as any)?.roles?.code ?? null;
 }
 
@@ -83,7 +83,7 @@ export async function listUsersAction(): Promise<ActionResult<UserProfile[]>> {
 
     const roleByUser = new Map<string, string>();
     for (const row of roleRows ?? []) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+       
       const code = (row as any).roles?.code as string | undefined;
       if (code) roleByUser.set(String((row as { user_id: string }).user_id), code);
     }
