@@ -1,6 +1,7 @@
 node_modules/
 .next/
 .next-stale/
+.next-stale-*/
 coverage/
 .DS_Store
 *.log
