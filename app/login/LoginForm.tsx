@@ -1,19 +1,37 @@
 'use client';
 
-import React, { useActionState, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import React, { useActionState, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { signInWithPassword, type AuthActionState } from '@/app/actions/auth';
+import { useAuth } from '@/contexts/AuthContext';
 import { DfmStore, type OrgConfig } from '@/lib/mock-store';
 import { Mail, Lock, AlertCircle, Building2, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
 const initialState: AuthActionState = {};
 
 export default function LoginForm() {
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const { refreshProfile } = useAuth();
   const nextPath = searchParams.get('next') || '/';
   const [state, formAction, pending] = useActionState(signInWithPassword, initialState);
   const [orgConfig] = useState<OrgConfig>(() => DfmStore.getOrgConfig());
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    if (!state.success) return;
+
+    let cancelled = false;
+    void refreshProfile().then(() => {
+      if (cancelled) return;
+      router.replace(state.next || '/');
+      router.refresh();
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshProfile, router, state.next, state.success]);
 
   const orgName = orgConfig?.name || 'DFM Courrier';
 

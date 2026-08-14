@@ -26,7 +26,7 @@ export interface OrgConfig {
 const DEFAULT_ORG_CONFIG: OrgConfig = {
   name: 'Direction des Finances et du Matériel',
   subtitle: 'MTFPDS - République du Mali',
-  logoUrl: '',
+  logoUrl: '/logo-republique-mali.webp',
 };
 
 const INITIAL_COURIERS: Courier[] = [
@@ -497,7 +497,7 @@ export class DfmStore {
       localStorage.setItem(STORAGE_KEY_COURIERS_RESET, 'done');
     }
     const stored = this.getStored<Courier[] | null>(STORAGE_KEY_COURIERS, null);
-    return stored ?? [];
+    return stored ?? INITIAL_COURIERS;
   }
 
   static getCourierById(id: string): Courier | undefined {
@@ -1043,7 +1043,11 @@ export class DfmStore {
 
   // Organization Config
   static getOrgConfig(): OrgConfig {
-    return this.getStored<OrgConfig>(STORAGE_KEY_ORG, DEFAULT_ORG_CONFIG);
+    const stored = this.getStored<OrgConfig>(STORAGE_KEY_ORG, DEFAULT_ORG_CONFIG);
+    return {
+      ...stored,
+      logoUrl: stored.logoUrl || DEFAULT_ORG_CONFIG.logoUrl,
+    };
   }
 
   static saveOrgConfig(config: OrgConfig): OrgConfig {

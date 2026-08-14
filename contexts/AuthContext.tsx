@@ -19,7 +19,7 @@ type AuthContextValue = {
   authEnabled: boolean;
   sessionUser: User | null;
   profile: UserProfile | null;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: () => Promise<UserProfile | null>;
   signOut: () => Promise<void>;
 };
 
@@ -100,12 +100,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
   const refreshProfile = useCallback(async () => {
+    setLoading(true);
     const supabase = createSupabaseBrowserClient();
     if (!supabase) {
       setSessionUser(null);
       setProfile(null);
       setLoading(false);
-      return;
+      return null;
     }
 
     const { data } = await supabase.auth.getSession();
@@ -115,7 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!user) {
       setProfile(null);
       setLoading(false);
-      return;
+      return null;
     }
 
     let loaded = await loadProfileFromSupabase(user.id);
@@ -132,6 +133,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setProfile(null);
     }
     setLoading(false);
+    return loaded;
   }, []);
 
   useEffect(() => {
