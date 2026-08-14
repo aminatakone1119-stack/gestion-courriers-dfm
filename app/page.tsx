@@ -54,15 +54,30 @@ const CLOSED_STATUSES = new Set(['TERMINE', 'ARCHIVE', 'REJETE']);
 export default function DashboardPage() {
   const activeUser = useCurrentUser();
   const [couriers, setCouriers] = useState<Courier[]>([]);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
 
   useEffect(() => {
     const refresh = () => {
       if (isSupabaseDataMode()) {
-        void Promise.all([listIncomingCouriers(), listOutgoingCouriers()])
-          .then(([incoming, outgoing]) => setCouriers([...incoming, ...outgoing]))
-          .catch(() => setCouriers([]));
+        void Promise.allSettled([listIncomingCouriers(), listOutgoingCouriers()])
+          .then(([incomingResult, outgoingResult]) => {
+            const incoming = incomingResult.status === 'fulfilled' ? incomingResult.value : [];
+            const outgoing = outgoingResult.status === 'fulfilled' ? outgoingResult.value : [];
+            setCouriers([...incoming, ...outgoing]);
+
+            if (incomingResult.status === 'rejected' && outgoingResult.status === 'rejected') {
+              setDashboardError('Impossible de charger les courriers. Vérifiez votre session et vos permissions.');
+            } else if (incomingResult.status === 'rejected') {
+              setDashboardError('Les courriers entrants ne sont pas accessibles avec ce profil.');
+            } else {
+              // L'absence d'accès aux sortants est normale pour certains rôles
+              // et ne doit pas annuler les statistiques de leurs affectations.
+              setDashboardError(null);
+            }
+          });
         return;
       }
+      setDashboardError(null);
       setCouriers(DfmStore.getCouriers());
     };
 
@@ -254,6 +269,12 @@ export default function DashboardPage() {
           </Link>
         </div>
       </section>
+
+      {dashboardError && (
+        <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-800">
+          {dashboardError}
+        </div>
+      )}
 
       {isStatisticsDashboardRole && (
         <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-2xs">
