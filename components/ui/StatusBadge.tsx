@@ -1,5 +1,7 @@
 import React from 'react';
 import { CourierStatus } from '@/lib/types';
+import { useCurrentUser } from '@/contexts/AuthContext';
+import { getCourierDisplayStatus } from '@/lib/courier-display-status';
 
 interface StatusBadgeProps {
   status: CourierStatus;
@@ -8,6 +10,7 @@ interface StatusBadgeProps {
 }
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md', label }) => {
+  const user = useCurrentUser();
   const getStyle = () => {
     switch (status) {
       case 'BROUILLON':
@@ -62,7 +65,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, size = 'md', l
   return (
     <span className={`inline-flex items-center rounded-full border ${px} font-medium tracking-wide whitespace-nowrap shadow-xs ${getStyle()}`}>
       <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-current opacity-75"></span>
-      {label ?? getLabel()}
+      {label ?? getCourierDisplayStatus({ courier: { status }, role: user.roleCode }) ?? getLabel()}
     </span>
   );
 };

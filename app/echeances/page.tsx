@@ -7,9 +7,11 @@ import { useDfmDataRefresh } from '@/hooks/use-dfm-data-refresh';
 import type { Courier } from '@/lib/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PriorityBadge } from '@/components/ui/PriorityBadge';
-import { AlertTriangle, Clock } from 'lucide-react';
+import { useCurrentUser } from '@/contexts/AuthContext';
+import { AlertTriangle, ArrowRight, Clock } from 'lucide-react';
 
 export default function EcheancesPage() {
+  const currentUser = useCurrentUser();
   const [rows, setRows] = useState<Courier[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -24,6 +26,19 @@ export default function EcheancesPage() {
   useDfmDataRefresh(refresh);
 
   const today = new Date().toISOString().slice(0, 10);
+  const treatmentHref = (courier: Courier) => {
+    const hasOwnAssignment = courier.assignments.some((assignment) =>
+      !['TERMINEE', 'REJETEE_ERREUR'].includes(assignment.status) && (
+        assignment.assignedUserId === currentUser.id ||
+        assignment.unitId === currentUser.unitId ||
+        (currentUser.roleCode === 'SECRETAIRE_COURRIER' && assignment.unitId === 'SECRETARIAT_PARTICULIER')
+      )
+    );
+    if (hasOwnAssignment) return `/affectations?courrier=${courier.id}`;
+    if (courier.status === 'A_EXAMINER') return `/a-examiner/${courier.id}`;
+    if (courier.direction === 'SORTANT') return `/courriers-sortants/${courier.id}`;
+    return '/courriers-entrants';
+  };
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-10 animate-fade-in">
@@ -55,6 +70,7 @@ export default function EcheancesPage() {
                 <th className="p-3">Échéance</th>
                 <th className="p-3">Statut</th>
                 <th className="p-3">Priorité</th>
+                <th className="p-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -72,6 +88,11 @@ export default function EcheancesPage() {
                   </td>
                   <td className="p-3">
                     <PriorityBadge priority={c.priority} />
+                  </td>
+                  <td className="p-3 text-right">
+                    <Link href={treatmentHref(c)} className="inline-flex items-center gap-1.5 rounded-xl bg-[rgb(79,70,229)] px-3 py-2 font-bold text-white transition-colors hover:bg-[#4338CA]">
+                      Traiter <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
                   </td>
                 </tr>
               ))}

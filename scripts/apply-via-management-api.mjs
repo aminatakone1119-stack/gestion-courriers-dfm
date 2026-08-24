@@ -39,14 +39,22 @@ async function runSql(sql, label) {
 }
 
 const migrationsDir = join(process.cwd(), 'supabase', 'migrations');
+const requestedMigration = process.argv[2];
 const files = readdirSync(migrationsDir)
   .filter((f) => f.endsWith('.sql'))
+  .filter((f) => !requestedMigration || f === requestedMigration)
   .sort();
+
+if (requestedMigration && files.length === 0) {
+  throw new Error(`Migration introuvable: ${requestedMigration}`);
+}
 
 for (const file of files) {
   const sql = readFileSync(join(migrationsDir, file), 'utf8');
   await runSql(sql, file);
 }
 
-await runSql(readFileSync(join(process.cwd(), 'supabase', 'seed.sql'), 'utf8'), 'seed.sql');
-console.log('✅ Migrations + seed appliqués via Management API');
+if (!requestedMigration) {
+  await runSql(readFileSync(join(process.cwd(), 'supabase', 'seed.sql'), 'utf8'), 'seed.sql');
+}
+console.log(requestedMigration ? '✅ Migration appliquée via Management API' : '✅ Migrations + seed appliqués via Management API');

@@ -302,7 +302,6 @@ export async function executeInstructionAction(
     const assignment = courier?.assignments.find((item) => item.id === assignmentId);
     const action = assignment?.instructionActions?.find((item) => item.id === instructionActionId);
     if (!courier || !assignment || !action) throw new Error('Consigne introuvable.');
-    if (action.requiresReport && !result?.trim()) throw new Error('Un résultat est obligatoire.');
     action.status = 'EXECUTEE'; action.result = result?.trim() || 'Consigne confirmée.'; action.completedAt = new Date().toISOString();
     DfmStore.saveCourier(courier); emitDataChanged(); return courier;
   }
@@ -330,6 +329,7 @@ export async function registerOutgoingCourier(input: {
   recipientExternal: string;
   subject: string;
   documentDate?: string;
+  courierType: string;
   description?: string;
   linkedCourierId?: string;
   fileName?: string;

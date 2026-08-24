@@ -6,10 +6,26 @@ import {
   listOrganizationalUnitsAction,
   updateMyProfileAction,
   uploadMySignatureAction,
+  getMyPreferencesAction,
+  saveMyPreferencesAction,
 } from '@/app/actions/org';
 import { isSupabaseDataMode } from '@/lib/data-mode';
 import { DfmStore } from '@/lib/mock-store';
 import type { OrganizationalUnit } from '@/lib/types';
+import type { UserPreferences } from '@/contexts/PreferencesContext';
+
+export async function getMyPreferences(): Promise<UserPreferences | null> {
+  if (!isSupabaseDataMode()) return null;
+  const result = await getMyPreferencesAction();
+  if (!result.ok) throw new Error(result.error);
+  return result.data as UserPreferences | null;
+}
+
+export async function saveMyPreferences(input: UserPreferences): Promise<void> {
+  if (!isSupabaseDataMode()) return;
+  const result = await saveMyPreferencesAction(input);
+  if (!result.ok) throw new Error(result.error);
+}
 
 export async function listOrganizationalUnits(): Promise<OrganizationalUnit[]> {
   if (isSupabaseDataMode()) {

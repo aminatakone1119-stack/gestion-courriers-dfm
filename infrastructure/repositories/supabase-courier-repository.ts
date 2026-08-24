@@ -42,10 +42,8 @@ export class SupabaseCourierRepository implements CourierRepository {
       .order('created_at', { ascending: false });
 
     if (error) throw error;
-    return Promise.all(
-      ((data ?? []) as Array<CourierRow & { courier_documents?: DocumentRow[] }>).map((row) =>
-        this.mapCourierWithDocs(row)
-      )
+    return this.mapCourierListRows(
+      (data ?? []) as Array<CourierRow & { courier_documents?: DocumentRow[] }>
     );
   }
 
@@ -94,8 +92,10 @@ export class SupabaseCourierRepository implements CourierRepository {
     const next = data?.next_number ?? 1;
     const pad = data?.pad_length ?? 4;
     const suffix = data?.suffix ?? 'DFM-MTFPDS';
-    const directionCode = sequenceKey === 'SORTANT' ? 'CS' : 'CE';
-    return `${year}/${directionCode}/N°${String(next).padStart(pad, '0')}/${suffix}`;
+    const rank = String(next).padStart(pad, '0');
+    return sequenceKey === 'SORTANT'
+      ? `N°${year}-${rank}/${suffix}`
+      : `N°${year}-E${rank}/${suffix}`;
   }
 
   async findPotentialDuplicate(
@@ -382,10 +382,8 @@ export class SupabaseCourierRepository implements CourierRepository {
       .eq('direction', 'SORTANT')
       .order('created_at', { ascending: false });
     if (error) throw error;
-    return Promise.all(
-      ((data ?? []) as Array<CourierRow & { courier_documents?: DocumentRow[] }>).map((row) =>
-        this.mapCourierWithDocs(row)
-      )
+    return this.mapCourierListRows(
+      (data ?? []) as Array<CourierRow & { courier_documents?: DocumentRow[] }>
     );
   }
 
@@ -411,7 +409,7 @@ export class SupabaseCourierRepository implements CourierRepository {
         recipient_external: data.recipientExternal,
         subject: data.subject,
         description: data.description ?? null,
-        courier_type: data.courierType ?? 'Note / Réponse Sortante',
+        courier_type: data.courierType,
         priority: data.priority ?? 'NORMALE',
         confidentiality: data.confidentiality ?? 'PUBLIC',
         status: 'ENREGISTRE',
@@ -622,6 +620,66 @@ export class SupabaseCourierRepository implements CourierRepository {
     }));
 
     return base;
+  }
+
+  /**
+   * Hydrate une liste entière en lots. Contrairement au détail, aucune URL
+   * Storage signée n'est créée : les pièces restent des métadonnées.
+   */
+  private async mapCourierListRows(
+    rows: Array<CourierRow & { courier_documents?: DocumentRow[] | null }>
+  ): Promise<Courier[]> {
+    if (rows.length === 0) return [];
+    const db = this.client as any;
+    const courierIds = rows.map((row) => row.id);
+    const [{ data: decisions, error: decisionsError }, { data: assignments, error: assignmentsError }] =
+      await Promise.all([
+        db.from('decisions').select('*, decision_instructions(instruction_code)').in('courier_id', courierIds).order('created_at', { ascending: false }),
+        db.from('assignments').select('*').in('courier_id', courierIds).order('assigned_at', { ascending: false }),
+      ]);
+    if (decisionsError) throw decisionsError;
+    if (assignmentsError) throw assignmentsError;
+
+    const assignmentIds = (assignments ?? []).map((assignment: { id: string }) => assignment.id);
+    const { data: instructionActions, error: actionsError } = assignmentIds.length
+      ? await db.from('assignment_instruction_actions').select('*').in('assignment_id', assignmentIds)
+      : { data: [], error: null };
+    if (actionsError) throw actionsError;
+
+    return rows.map((row) => {
+      const documents: CourierDocument[] = (row.courier_documents ?? []).map((document) => ({
+        id: document.id, courierId: document.courier_id, title: document.title,
+        category: document.category as CourierDocument['category'], fileName: document.file_name,
+        fileSize: Number(document.file_size ?? 0), mimeType: document.mime_type,
+        fileUrl: '', version: document.version, signedBy: document.signed_by ?? undefined,
+        signedAt: document.signed_at ?? undefined, hash: document.content_hash ?? undefined,
+        uploadedAt: document.uploaded_at,
+      }));
+      const courier = mapCourierRow(row, documents);
+      courier.decisions = (decisions ?? []).filter((decision: { courier_id: string }) => decision.courier_id === row.id).map((decision: any) => ({
+        id: String(decision.id), courierId: String(decision.courier_id), reviewedBy: String(decision.reviewed_by ?? ''),
+        reviewerRole: String(decision.reviewer_role ?? ''), decisionType: decision.decision_type,
+        instructions: (decision.decision_instructions ?? []).map((item: { instruction_code: string }) => item.instruction_code),
+        assignedUnitIds: (assignments ?? []).filter((assignment: any) => assignment.decision_id === decision.id).map((assignment: any) => assignment.unit_id),
+        priority: decision.priority, deadline: decision.deadline ?? undefined,
+        observationDfm: decision.observation_dfm ?? undefined, rejectionReason: decision.rejection_reason ?? undefined,
+        createdAt: String(decision.created_at),
+      }));
+      courier.assignments = (assignments ?? []).filter((assignment: { courier_id: string }) => assignment.courier_id === row.id).map((assignment: any) => ({
+        id: String(assignment.id), courierId: String(assignment.courier_id), decisionId: String(assignment.decision_id ?? ''),
+        unitId: String(assignment.unit_id), assignedUserId: assignment.assigned_user_id ?? undefined,
+        isMainRecipient: Boolean(assignment.is_main_recipient), status: assignment.status,
+        assignedAt: String(assignment.assigned_at), acknowledgedAt: assignment.acknowledged_at ?? undefined,
+        acknowledgedBy: assignment.acknowledged_by ?? undefined, completedAt: assignment.completed_at ?? undefined,
+        rejectionReason: assignment.rejection_reason ?? undefined, notes: assignment.notes ?? undefined,
+        instructionActions: (instructionActions ?? []).filter((action: any) => action.assignment_id === assignment.id).map((action: any) => ({
+          id: String(action.id), instructionCode: action.instruction_code, actionLabel: String(action.action_label),
+          requiresReport: Boolean(action.requires_report), status: action.status,
+          result: action.result ?? undefined, completedAt: action.completed_at ?? undefined,
+        })),
+      }));
+      return courier;
+    });
   }
 
   private async mapDocument(row: DocumentRow): Promise<CourierDocument> {

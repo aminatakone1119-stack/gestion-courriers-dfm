@@ -28,7 +28,7 @@ on conflict (id) do update set
 insert into public.roles (id, code, label, description) values
   ('role-super-admin', 'SUPER_ADMIN', 'Super Administrateur', 'Accès total — création hors UI, max 2'),
   ('role-admin-securite', 'ADMIN_SECURITE', 'Administrateur', 'Gestion des comptes (hors Super Admin)'),
-  ('role-directrice', 'DIRECTRICE', 'Directrice de la DFM', 'Direction métier et administration'),
+  ('role-directrice', 'DIRECTRICE', 'Directrice de la DFM', 'Direction métier'),
   ('role-dfm-adjointe', 'DFM_ADJOINTE', 'DFM Adjointe', 'Examen et décision par délégation'),
   ('role-secretaire', 'SECRETAIRE_COURRIER', 'Secrétaire / Service Courrier', 'Enregistrement et transmission'),
   ('role-chef-unite', 'CHEF_UNITE', 'Chef de Division / Section', 'Traitement des affectations'),
@@ -77,7 +77,12 @@ insert into public.permissions (code, domain, action, description) values
   ('dashboard.personnel.lire', 'dashboard', 'personnel.lire', 'Dashboard personnel'),
   ('dashboard.unite.lire', 'dashboard', 'unite.lire', 'Dashboard unité'),
   ('dashboard.organisation.lire', 'dashboard', 'organisation.lire', 'Dashboard organisation'),
-  ('audit.lire', 'audit', 'lire', 'Lire le journal d''audit')
+  ('audit.lire', 'audit', 'lire', 'Lire le journal d''audit'),
+  ('document.imprimer', 'document', 'imprimer', 'Imprimer un document administratif'),
+  ('document.personnaliser', 'document', 'personnaliser', 'Personnaliser le document d''un courrier'),
+  ('document.modele.lire', 'document', 'modele.lire', 'Consulter les modèles d''impression'),
+  ('document.modele.gerer', 'document', 'modele.gerer', 'Gérer les modèles d''impression'),
+  ('document.modele.restaurer', 'document', 'modele.restaurer', 'Restaurer un modèle d''impression')
 on conflict (code) do update set description = excluded.description;
 
 -- Rattachements rôle → permissions
@@ -89,9 +94,7 @@ where code in (
   'courrier.entrant.lire','courrier.examiner','courrier.decider','courrier.imputer','courrier.retourner_correction',
   'courrier.definir_echeance','courrier.classer_directement','courrier.reouvrir',
   'signature.gerer_propre','signature.appliquer','dashboard.organisation.lire','audit.lire',
-  'utilisateur.lire','utilisateur.creer','utilisateur.modifier','utilisateur.desactiver',
-  'utilisateur.reinitialiser_mdp','role.lire','role.gerer','permission.attribuer','unite.lire',
-  'unite.gerer','parametre.gerer','type_courrier.gerer','workflow.gerer'
+  'document.imprimer','document.personnaliser','document.modele.lire'
 )
 on conflict do nothing;
 
@@ -115,7 +118,8 @@ where code in (
   'courrier.entrant.lire','courrier.entrant.creer','courrier.entrant.modifier_brouillon',
   'courrier.entrant.enregistrer','courrier.entrant.transmettre_examen',
   'courrier.sortant.lire','courrier.sortant.creer','courrier.sortant.enregistrer','courrier.sortant.expedier',
-  'affectation.creer','dashboard.personnel.lire','dashboard.unite.lire'
+  'affectation.creer','dashboard.personnel.lire','dashboard.unite.lire',
+  'document.imprimer','document.personnaliser','document.modele.lire'
 )
 on conflict do nothing;
 
@@ -129,13 +133,15 @@ where code in (
 )
 on conflict do nothing;
 
+delete from public.role_permissions where role_id = 'role-admin-securite';
 insert into public.role_permissions (role_id, permission_code, default_scope)
 select 'role-admin-securite', code, 'ORGANIZATION'::public.scope_type
 from public.permissions
 where code in (
   'utilisateur.lire','utilisateur.creer','utilisateur.modifier','utilisateur.desactiver',
-  'utilisateur.reinitialiser_mdp','role.lire','permission.attribuer','unite.lire',
-  'parametre.gerer','dashboard.organisation.lire','audit.lire'
+  'utilisateur.reinitialiser_mdp','role.lire','role.gerer','permission.attribuer','unite.lire',
+  'unite.gerer','parametre.gerer','type_courrier.gerer','workflow.gerer',
+  'document.modele.lire','document.modele.gerer','document.modele.restaurer'
 )
 on conflict do nothing;
 

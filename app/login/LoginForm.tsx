@@ -37,7 +37,7 @@ export default function LoginForm() {
 
   return (
     <div
-      className="relative min-h-screen flex items-center justify-center overflow-hidden bg-cover bg-center p-4 font-sans sm:p-6"
+      className="login-light-surface relative min-h-screen flex items-center justify-center overflow-hidden bg-cover bg-center p-4 font-sans sm:p-6"
       style={{ backgroundImage: "url('/login-background.jpg')" }}
     >
       <div className="absolute inset-0 bg-slate-950/55" aria-hidden="true" />

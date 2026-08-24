@@ -528,21 +528,27 @@ export class DfmStore {
     this.setStored(STORAGE_KEY_COURIERS, list);
   }
 
-  // Generate an independent annual sequence for incoming (CE) and outgoing (CS) mail.
+  // Generate an independent annual sequence for incoming and outgoing mail.
   static generateInternalNumber(direction: Courier['direction'] = 'ENTRANT'): string {
     const year = new Date().getFullYear();
-    const directionCode = direction === 'SORTANT' ? 'CS' : 'CE';
     const list = this.getCouriers();
     const highestNumber = list
-      .filter((courier) => courier.direction === direction && courier.internalNumber.startsWith(`${year}/`))
+      .filter((courier) => courier.direction === direction && courier.internalNumber.includes(String(year)))
       .map((courier) => {
-        const match = courier.internalNumber.match(/N°(\d+)/);
-        return match ? Number(match[1]) : Number(courier.internalNumber.split('/')[1]);
+        const currentFormat = courier.internalNumber.match(/N°\d{4}-(?:E)?(\d+)/);
+        const legacyFormat = courier.internalNumber.match(/N°(\d+)(?:\/|$)/);
+        return currentFormat
+          ? Number(currentFormat[1])
+          : legacyFormat
+            ? Number(legacyFormat[1])
+            : Number(courier.internalNumber.split('/')[1]);
       })
       .filter(Number.isFinite)
       .reduce((highest, value) => Math.max(highest, value), 0);
     const numStr = String(highestNumber + 1).padStart(4, '0');
-    return `${year}/${directionCode}/N°${numStr}/DFM-MTFPDS`;
+    return direction === 'SORTANT'
+      ? `N°${year}-${numStr}/DFM-MTFPDS`
+      : `N°${year}-E${numStr}/DFM-MTFPDS`;
   }
 
   // Duplicate check for incoming mail

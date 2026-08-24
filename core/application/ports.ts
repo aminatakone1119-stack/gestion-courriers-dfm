@@ -26,7 +26,7 @@ export type RegisterOutgoingInput = {
   description?: string;
   linkedCourierId?: string;
   documentDate?: string;
-  courierType?: string;
+  courierType: string;
   priority?: PriorityLevel;
   confidentiality?: 'PUBLIC' | 'RESTREINT' | 'CONFIDENTIEL';
   fileName?: string;

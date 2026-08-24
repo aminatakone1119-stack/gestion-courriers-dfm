@@ -60,6 +60,14 @@ Ces rôles sont des modèles à valider :
 - `AGENT_TRAITEMENT` ;
 - `AUDITEUR_LECTURE`.
 
+### Périmètre strict de `ADMIN_SECURITE`
+
+L’Administrateur est limité à la configuration de l’application et à la gestion
+des utilisateurs, rôles et droits. Il ne peut consulter ni manipuler les
+courriers, affectations, échéances, archives, notifications métier, données de
+pilotage ou journal d’audit. Cette limite s’applique également aux permissions
+directes : une autorisation métier directe ne peut pas élargir ce rôle.
+
 Les divisions et sections ne doivent pas être des rôles. Elles sont des unités organisationnelles auxquelles les utilisateurs sont rattachés.
 
 ---

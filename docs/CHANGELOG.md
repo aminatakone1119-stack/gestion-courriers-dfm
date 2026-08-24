@@ -4,6 +4,19 @@ Toutes les modifications notables du projet sont consignées ici.
 
 Le format suit les catégories : Ajouté, Modifié, Corrigé, Sécurité et Documentation.
 
+## [Non publié] — 2026-08-21
+
+### Modifié
+
+- `ADMIN_SECURITE` est limité à la configuration, aux utilisateurs, aux rôles et aux droits.
+- Sa navigation ne présente plus les modules courrier, pilotage, recherche, échéances ou archives.
+- La page Administration permet désormais de consulter les rôles et de modifier leurs droits par domaine.
+
+### Sécurité
+
+- Les accès métier directs sont refusés dans le moteur RBAC et dans `has_permission` côté base.
+- Les URL métier saisies directement redirigent l’Administrateur vers `/administration`.
+
 ## [0.5.2] — 2026-07-29
 
 ### Ajouté

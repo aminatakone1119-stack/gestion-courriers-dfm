@@ -32,7 +32,15 @@ const STEP_TYPES = [
   'CLOSURE',
 ] as const;
 
-export function WorkflowConfigPanel() {
+export type WorkflowConfigSection = 'CIRCUITS' | 'TYPES' | 'CONSIGNES';
+
+export function WorkflowConfigPanel({
+  initialSection = 'CIRCUITS',
+  sections = ['CIRCUITS', 'TYPES', 'CONSIGNES'],
+}: {
+  initialSection?: WorkflowConfigSection;
+  sections?: WorkflowConfigSection[];
+}) {
   const user = useCurrentUser();
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -53,7 +61,7 @@ export function WorkflowConfigPanel() {
   >([]);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [subTab, setSubTab] = useState<'CIRCUITS' | 'TYPES' | 'CONSIGNES'>('CIRCUITS');
+  const [subTab, setSubTab] = useState<WorkflowConfigSection>(initialSection);
 
   const selected = templates.find((t) => t.id === selectedId) ?? null;
 
@@ -207,14 +215,14 @@ export function WorkflowConfigPanel() {
 
   return (
     <div className="space-y-4 text-xs">
-      <div className="flex flex-wrap gap-2 border-b border-slate-100 pb-3">
+      <div className={`${sections.length === 1 ? 'hidden' : 'flex'} flex-wrap gap-2 border-b border-slate-100 pb-3`}>
         {(
           [
             ['CIRCUITS', 'Circuits'],
             ['TYPES', 'Types de courrier'],
             ['CONSIGNES', 'Consignes'],
           ] as const
-        ).map(([key, label]) => (
+        ).filter(([key]) => sections.includes(key)).map(([key, label]) => (
           <button
             key={key}
             type="button"

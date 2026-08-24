@@ -92,7 +92,7 @@ export class MockCourierRepository implements CourierRepository {
       recipientExternal: data.recipientExternal,
       subject: data.subject,
       description: data.description,
-      courierType: data.courierType ?? 'Note / Réponse Sortante',
+      courierType: data.courierType,
       priority: data.priority ?? ('NORMALE' as const),
       confidentiality: data.confidentiality ?? ('PUBLIC' as const),
       status: 'ENREGISTRE' as const,

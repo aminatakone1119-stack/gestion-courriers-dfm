@@ -155,7 +155,7 @@ export interface InstructionAction {
 export interface Courier {
   id: string;
   direction: DirectionType;
-  internalNumber: string; // e.g. "2026/CE/N°0001/DFM-MTFPDS" or "2026/CS/N°0001/DFM-MTFPDS"
+  internalNumber: string; // e.g. "N°2026-E0001/DFM-MTFPDS" or "N°2026-0001/DFM-MTFPDS"
   externalReference?: string; // Expéditeur ref e.g. "N° 104/MTFPDS-SG"
   receptionDate: string; // YYYY-MM-DD
   documentDate: string; // YYYY-MM-DD
@@ -180,6 +180,49 @@ export interface Courier {
   createdAt: string;
   updatedAt: string;
   closedAt?: string;
+}
+
+/** Représentation légère destinée aux listes et tableaux de bord. */
+export interface CourierListItem {
+  id: string;
+  direction: DirectionType;
+  internalNumber: string;
+  externalReference?: string;
+  receptionDate: string;
+  documentDate: string;
+  sender: string;
+  recipientExternal?: string;
+  subject: string;
+  courierType: string;
+  priority: PriorityLevel;
+  confidentiality: Courier['confidentiality'];
+  status: CourierStatus;
+  registeredBy: string;
+  originUnitId: string;
+  currentStep: string;
+  deadline?: string;
+  closedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  documentCount: number;
+  decisionCount: number;
+  assignmentCount: number;
+}
+
+export function toCourierListItem(courier: Courier): CourierListItem {
+  return {
+    id: courier.id, direction: courier.direction, internalNumber: courier.internalNumber,
+    externalReference: courier.externalReference, receptionDate: courier.receptionDate,
+    documentDate: courier.documentDate, sender: courier.sender,
+    recipientExternal: courier.recipientExternal, subject: courier.subject,
+    courierType: courier.courierType, priority: courier.priority,
+    confidentiality: courier.confidentiality, status: courier.status,
+    registeredBy: courier.registeredBy, originUnitId: courier.originUnitId,
+    currentStep: courier.currentStep, deadline: courier.deadline, closedAt: courier.closedAt,
+    createdAt: courier.createdAt, updatedAt: courier.updatedAt,
+    documentCount: courier.documents.length, decisionCount: courier.decisions.length,
+    assignmentCount: courier.assignments.length,
+  };
 }
 
 export interface AuditLogEntry {

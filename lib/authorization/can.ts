@@ -15,6 +15,17 @@ export type PermissionDecision = {
   permissionCode: string;
 };
 
+/** Périmètre maximal du rôle Administrateur, y compris face aux droits directs. */
+export const ADMIN_SECURITY_PERMISSION_ALLOWLIST = [
+  'utilisateur.lire', 'utilisateur.creer', 'utilisateur.modifier',
+  'utilisateur.desactiver', 'utilisateur.reinitialiser_mdp',
+  'role.lire', 'role.gerer', 'permission.attribuer',
+  'unite.lire', 'unite.gerer', 'parametre.gerer', 'type_courrier.gerer',
+  'workflow.lire', 'workflow.creer', 'workflow.publier',
+  'workflow.archiver', 'workflow.gerer',
+  'document.modele.lire', 'document.modele.gerer', 'document.modele.restaurer',
+] as const;
+
 /** Catalogue rôles → permissions (source unique côté app, miroir seed SQL). */
 export const ROLE_PERMISSION_MAP: Record<string, string[]> = {
   SUPER_ADMIN: ['*'],
@@ -32,19 +43,9 @@ export const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'signature.appliquer',
     'dashboard.organisation.lire',
     'audit.lire',
-    'utilisateur.lire',
-    'utilisateur.creer',
-    'utilisateur.modifier',
-    'utilisateur.desactiver',
-    'utilisateur.reinitialiser_mdp',
-    'role.lire',
-    'role.gerer',
-    'permission.attribuer',
-    'unite.lire',
-    'unite.gerer',
-    'parametre.gerer',
-    'type_courrier.gerer',
-    'workflow.gerer',
+    'document.imprimer',
+    'document.personnaliser',
+    'document.modele.lire',
   ],
   DFM_ADJOINTE: [
     'courrier.entrant.lire',
@@ -75,17 +76,7 @@ export const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'workflow.gerer',
   ],
   ADMIN_SECURITE: [
-    'utilisateur.lire',
-    'utilisateur.creer',
-    'utilisateur.modifier',
-    'utilisateur.desactiver',
-    'utilisateur.reinitialiser_mdp',
-    'role.lire',
-    'permission.attribuer',
-    'unite.lire',
-    'parametre.gerer',
-    'dashboard.organisation.lire',
-    'audit.lire',
+    ...ADMIN_SECURITY_PERMISSION_ALLOWLIST,
   ],
   SECRETAIRE_COURRIER: [
     'courrier.entrant.lire',
@@ -100,6 +91,9 @@ export const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'affectation.creer',
     'dashboard.personnel.lire',
     'dashboard.unite.lire',
+    'document.imprimer',
+    'document.personnaliser',
+    'document.modele.lire',
   ],
   CHEF_UNITE: [
     'courrier.entrant.lire',
@@ -165,6 +159,15 @@ export function evaluatePermission(
   context?: PermissionContext
 ): PermissionDecision {
   if (!user.active) {
+    return { allowed: false, source: 'NONE', permissionCode };
+  }
+
+  if (
+    user.roleCode === 'ADMIN_SECURITE' &&
+    !ADMIN_SECURITY_PERMISSION_ALLOWLIST.includes(
+      permissionCode as (typeof ADMIN_SECURITY_PERMISSION_ALLOWLIST)[number]
+    )
+  ) {
     return { allowed: false, source: 'NONE', permissionCode };
   }
 

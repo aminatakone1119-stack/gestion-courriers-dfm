@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'next/navigation';
 import {
   acknowledgeAssignment,
   completeAssignment,
@@ -33,8 +34,9 @@ import {
   ZoomOut
 } from 'lucide-react';
 
-export default function AffectationsPage() {
+function AffectationsContent() {
   const currentUser = useCurrentUser();
+  const requestedCourierId = useSearchParams().get('courrier');
   const [couriers, setCouriers] = useState<Courier[]>([]);
   // "A_ACCUSER" reste une valeur technique historique. L'interface parle
   // désormais de prise en charge, qui décrit l'action attendue de l'unité.
@@ -96,6 +98,21 @@ export default function AffectationsPage() {
   }, []);
 
   useDfmDataRefresh(refresh);
+
+  useEffect(() => {
+    if (!requestedCourierId) return;
+    const assignment = couriers
+      .find((courier) => courier.id === requestedCourierId)
+      ?.assignments.find((item) =>
+        item.assignedUserId === currentUser.id ||
+        item.unitId === currentUser.unitId ||
+        (currentUser.roleCode === 'SECRETAIRE_COURRIER' && item.unitId === 'SECRETARIAT_PARTICULIER')
+      );
+    if (!assignment) return;
+    if (assignment.status === 'ASSIGNEE') setActiveTab('A_ACCUSER');
+    if (assignment.status === 'RECUE' || assignment.status === 'EN_COURS') setActiveTab('EN_COURS');
+    if (assignment.status === 'TERMINEE') setActiveTab('TERMINEE');
+  }, [couriers, currentUser.id, currentUser.roleCode, currentUser.unitId, requestedCourierId]);
 
   if (!currentUser) return null;
 
@@ -175,8 +192,6 @@ export default function AffectationsPage() {
   const handleCompleteTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAssignmentId) return;
-    const selected = myAssignments.find(({ assignment }) => assignment.id === selectedAssignmentId);
-    if (selected && getInstructionAction(selected.courier).requiresReport && !completionNotes.trim()) return;
     try {
       await completeAssignment(selectedAssignmentId, completionNotes, proofFile);
       refresh();
@@ -275,7 +290,7 @@ export default function AffectationsPage() {
             </div>
           ) : (
             pendingAck.map(({ courier, assignment }) => (
-              <div key={assignment.id} className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-2xs space-y-4 w-full min-w-0 overflow-hidden">
+              <div key={assignment.id} className={`bg-white p-6 rounded-3xl border shadow-2xs space-y-4 w-full min-w-0 overflow-hidden ${courier.id === requestedCourierId ? 'border-amber-400 ring-2 ring-amber-200' : 'border-slate-200/90'}`}>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3 min-w-0">
                   <div className="min-w-0 flex-1">
                     <span className="font-mono font-bold text-xs text-[rgb(79,70,229)] bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-100 inline-block break-all">
@@ -374,7 +389,7 @@ export default function AffectationsPage() {
             </div>
           ) : (
             inProgress.map(({ courier, assignment }) => (
-              <div key={assignment.id} className="bg-white p-6 rounded-3xl border border-indigo-200/80 shadow-2xs space-y-4 w-full min-w-0 overflow-hidden">
+              <div key={assignment.id} className={`bg-white p-6 rounded-3xl border shadow-2xs space-y-4 w-full min-w-0 overflow-hidden ${courier.id === requestedCourierId ? 'border-amber-400 ring-2 ring-amber-200' : 'border-indigo-200/80'}`}>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3 min-w-0">
                   <div className="min-w-0 flex-1">
                     <span className="font-mono font-bold text-xs text-[rgb(79,70,229)] bg-indigo-50 px-2.5 py-1 rounded-lg border border-indigo-100 inline-block break-all">
@@ -419,13 +434,13 @@ export default function AffectationsPage() {
                                   rows={2}
                                   value={instructionResults[action.id] ?? ''}
                                   onChange={(event) => setInstructionResults((items) => ({ ...items, [action.id]: event.target.value }))}
-                                  placeholder="Résultat ou compte rendu obligatoire…"
+                                  placeholder="Résultat ou compte rendu (facultatif)…"
                                   className="w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs"
                                 />
                               )}
                               <button
                                 type="button"
-                                disabled={savingInstructionId === action.id || (action.requiresReport && !(instructionResults[action.id] ?? '').trim())}
+                                disabled={savingInstructionId === action.id}
                                 onClick={() => void handleInstructionExecution(assignment.id, action.id)}
                                 className="rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
                               >
@@ -470,6 +485,7 @@ export default function AffectationsPage() {
                 {selectedAssignmentId === assignment.id ? (
                   <form onSubmit={handleCompleteTask} className="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-3 text-xs">
                     <span className="font-bold text-slate-900 block">Formulaire de Clôture du Traitement</span>
+                    <p className="text-[11px] text-slate-500">Le compte-rendu et la pièce jointe sont facultatifs.</p>
                     <textarea
                       required={false}
                       rows={2}
@@ -750,5 +766,13 @@ export default function AffectationsPage() {
         onCancel={() => setConfirmAckModalOpen(false)}
       />
     </div>
+  );
+}
+
+export default function AffectationsPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-xs text-slate-500">Chargement des affectations…</div>}>
+      <AffectationsContent />
+    </Suspense>
   );
 }

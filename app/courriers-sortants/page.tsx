@@ -16,6 +16,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { showError } from '@/lib/ui-feedback';
 import { readCached, writeCached } from '@/lib/client-cache';
+import { getCourierDisplayStatus } from '@/lib/courier-display-status';
 import { Send, FilePlus, X, AlertCircle, Edit2, Save, Truck, Printer, Eye } from 'lucide-react';
 
 export default function CourriersSortantsPage() {
@@ -55,18 +56,8 @@ export default function CourriersSortantsPage() {
 
   const canCreate = can(activeUser, 'courrier.sortant.creer');
   const canDispatch = can(activeUser, 'courrier.sortant.expedier');
-  const secretaryStatusLabels: Partial<Record<Courier['status'], string>> = {
-    ENREGISTRE: 'À transmettre',
-    A_EXAMINER: 'En validation par la directrice',
-    EN_ATTENTE_SIGNATURE: 'En signature',
-    PRET_EXPEDITION: 'À expédier',
-    TRANSMIS_UNITES: 'Transmis aux unités',
-    REJETE: 'À reprendre',
-    TERMINE: 'Expédié',
-    ARCHIVE: 'Archivé',
-  };
   const contextualStatusLabel = (status: Courier['status']) =>
-    activeUser.roleCode === 'SECRETAIRE_COURRIER' ? secretaryStatusLabels[status] : undefined;
+    getCourierDisplayStatus({ courier: { status }, role: activeUser.roleCode });
 
   const handleOpenModal = (courierToEdit: Courier) => {
     setFormError(null);

@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { DfmStore, OrgConfig } from '@/lib/mock-store';
 import { roleLabel } from '@/lib/role-labels';
-import { useAuth, useCurrentUser } from '@/contexts/AuthContext';
+import { useCurrentUser } from '@/contexts/AuthContext';
 import { useNotifications } from '@/contexts/NotificationContext';
 import { DFM_DATA_CHANGED_EVENT } from '@/lib/notify-bus';
+import { isNavigationItemActive } from '@/lib/navigation-active';
 import {
   LayoutDashboard,
   Inbox,
@@ -20,7 +22,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FilePlus,
-  LogOut,
   Building2,
   Search,
   Clock,
@@ -42,7 +43,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const pathname = usePathname();
   const activeUser = useCurrentUser();
-  const { signOut } = useAuth();
   const { notifications, markAsRead } = useNotifications();
   const [orgConfig, setOrgConfig] = useState<OrgConfig>(DfmStore.getOrgConfig());
 
@@ -89,10 +89,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
   const isDirection = activeUser.roleCode === 'DIRECTRICE' || activeUser.roleCode === 'DFM_ADJOINTE';
   const isDirectrice = activeUser.roleCode === 'DIRECTRICE';
+  const isSecurityAdmin = activeUser.roleCode === 'ADMIN_SECURITE';
+  const isAdministrationRole = isSecurityAdmin || activeUser.roleCode === 'SUPER_ADMIN';
+
+  const administrationNavItems = [
+    { title: 'Tableau de bord', href: '/administration', icon: LayoutDashboard, show: true, badge: undefined },
+    { title: 'Utilisateurs', href: '/administration/utilisateurs', icon: UserCheck2, show: true, badge: undefined },
+    { title: 'Rôles & permissions', href: '/administration/roles', icon: ShieldAlert, show: true, badge: undefined },
+    { title: 'Organisation & unités', href: '/administration/organisation', icon: Building2, show: true, badge: undefined },
+    { title: 'Configuration', href: '/administration/configuration', icon: Sliders, show: true, badge: undefined },
+    { title: 'Workflows', href: '/administration/workflows', icon: FileCheck, show: true, badge: undefined },
+    { title: 'Journal d’audit', href: '/administration/audit', icon: Archive, show: DfmStore.hasPermission(activeUser, 'audit.lire'), badge: undefined },
+    { title: 'Profil & Paramètres', href: '/parametres/profil', icon: UserCheck2, show: true, badge: undefined },
+  ];
 
   // Single continuous menu items list without section delimiters
   const navItems = [
-    { title: 'Tableau de bord', href: '/', icon: LayoutDashboard, show: true },
+    { title: 'Tableau de bord', href: '/', icon: LayoutDashboard, show: !isSecurityAdmin },
     {
       title: 'À examiner',
       href: '/a-examiner',
@@ -118,7 +131,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'Échéances et alertes',
       href: '/echeances',
       icon: Clock,
-      show: isDirection || activeUser.roleCode !== 'SECRETAIRE_COURRIER',
+      show: !isSecurityAdmin && (isDirection || activeUser.roleCode !== 'SECRETAIRE_COURRIER'),
     },
     {
       title: 'Courriers Entrants',
@@ -135,48 +148,55 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: unreadForMenu('/courriers-sortants'),
     },
     {
-      title: 'Enregistrer courrier',
+      title: 'Enregistrer un entrant',
       href: '/courriers-entrants/nouveau',
       icon: FilePlus,
       show: DfmStore.hasPermission(activeUser, 'courrier.entrant.creer'),
     },
     {
+      title: 'Enregistrer un sortant',
+      href: '/courriers-sortants/nouveau',
+      icon: Send,
+      show: DfmStore.hasPermission(activeUser, 'courrier.sortant.creer'),
+    },
+    {
       title: 'Mes Affectations',
       href: '/affectations',
       icon: CheckSquare,
-      show: !isDirection,
+      show: !isDirection && !isSecurityAdmin,
       badge: unreadForMenu('/affectations'),
     },
-    { title: 'Recherche', href: '/recherche', icon: Search, show: !isDirection },
-    { title: 'Archives', href: '/archives', icon: Archive, show: isDirectrice || !isDirection },
+    { title: 'Recherche', href: '/recherche', icon: Search, show: !isDirection && !isSecurityAdmin },
+    { title: 'Archives', href: '/archives', icon: Archive, show: !isSecurityAdmin && (isDirectrice || !isDirection) },
     {
       title: 'Administration',
       href: '/administration',
       icon: ShieldAlert,
-      show: DfmStore.hasPermission(activeUser, 'utilisateur.lire'),
+      show: !isDirectrice && DfmStore.hasPermission(activeUser, 'utilisateur.lire'),
       badge: unreadForMenu('/administration'),
     },
     {
       title: 'Configuration',
       href: '/configuration',
       icon: Sliders,
-      show: (
+      show: !isDirectrice && (
         DfmStore.hasPermission(activeUser, 'type_courrier.gerer') ||
         DfmStore.hasPermission(activeUser, 'workflow.gerer') ||
-        DfmStore.hasPermission(activeUser, 'dashboard.organisation.lire')
+        DfmStore.hasPermission(activeUser, 'parametre.gerer')
       ),
     },
-    { title: 'Mon Profil', href: '/parametres/profil', icon: UserCheck2, show: true },
+    { title: 'Profil & Paramètres', href: '/parametres/profil', icon: UserCheck2, show: true },
   ];
 
   const secretaryMenuOrder: Record<string, number> = {
     '/': 0,
     '/courriers-entrants/nouveau': 1,
-    '/courriers-entrants': 2,
-    '/courriers-sortants': 3,
-    '/suivi-courriers': 4,
-    '/recherche': 5,
-    '/archives': 6,
+    '/courriers-sortants/nouveau': 2,
+    '/courriers-entrants': 3,
+    '/courriers-sortants': 4,
+    '/suivi-courriers': 5,
+    '/recherche': 6,
+    '/archives': 7,
     '/parametres/profil': 99,
   };
   const treatmentUnitMenuOrder: Record<string, number> = {
@@ -189,7 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     '/parametres/profil': 99,
   };
   const isTreatmentUnit = activeUser.roleCode === 'CHEF_UNITE' || activeUser.roleCode === 'AGENT_TRAITEMENT';
-  const visibleNavItems = navItems
+  const visibleNavItems = (isAdministrationRole ? administrationNavItems : navItems)
     .filter((item) => item.show)
     .sort((first, second) => {
       const order = activeUser.roleCode === 'SECRETAIRE_COURRIER'
@@ -201,7 +221,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-white text-slate-700 border-r border-slate-200/90 shadow-2xs transition-all duration-300 w-full font-sans">
+    <div className="flex flex-col h-full bg-white dark:bg-slate-900 text-slate-700 border-r border-slate-200/90 dark:border-slate-700 shadow-2xs transition-all duration-300 w-full font-sans">
       {/* Brand & Logo Header (Light styling, NO black background) */}
       <div className={`h-16 flex items-center justify-between px-4 border-b border-slate-100 shrink-0 ${collapsed ? 'justify-center' : ''}`}>
         <div className="flex items-center space-x-2.5 overflow-hidden">
@@ -214,8 +234,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="w-8 h-8 rounded-xl object-contain shrink-0 border border-slate-200"
             />
           ) : (
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 text-[rgb(79,70,229)] flex items-center justify-center font-extrabold text-xs shrink-0 shadow-2xs">
-              <Building2 className="w-4 h-4 text-[rgb(79,70,229)]" />
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 dfm-accent-text flex items-center justify-center font-extrabold text-xs shrink-0 shadow-2xs">
+              <Building2 className="w-4 h-4 dfm-accent-text" />
             </div>
           )}
           {!collapsed && (
@@ -242,16 +262,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Single Continuous Navigation List */}
       <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
         {visibleNavItems.map((item) => {
-          const isActive = pathname === item.href;
+          const isActive = isNavigationItemActive(pathname, item.href);
           const Icon = item.icon;
 
           return (
-            <a
+            <Link
               key={item.href}
               href={item.href}
+              prefetch
               className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs transition-all group relative ${
                 isActive
-                  ? 'bg-[rgb(79,70,229)] text-white font-bold shadow-2xs'
+                  ? 'dfm-accent-bg text-white font-bold shadow-2xs'
                   : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100/80 font-medium'
               } ${collapsed ? 'justify-center px-0' : ''}`}
             >
@@ -262,7 +283,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
 
               {!collapsed && item.badge && item.badge > 0 && (
-                <span className="min-w-5 rounded-full bg-brand-600 px-1.5 py-0.5 text-center text-[10px] font-bold text-white">
+                <span className="min-w-5 rounded-full dfm-accent-bg px-1.5 py-0.5 text-center text-[10px] font-bold text-white">
                   {item.badge > 99 ? '99+' : item.badge}
                 </span>
               )}
@@ -275,44 +296,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   )}
                 </div>
               )}
-            </a>
+            </Link>
           );
         })}
       </nav>
-
-      {/* Clean User Profile & Logout Footer (Light Background, NO black boxes) */}
-      <div className="p-3 border-t border-slate-100 bg-slate-50/50 text-xs shrink-0">
-        {!collapsed ? (
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 text-[rgb(79,70,229)] font-extrabold flex items-center justify-center text-xs shrink-0">
-                {activeUser.fullName.charAt(0)}
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="font-bold text-slate-900 text-xs truncate">{activeUser.fullName}</span>
-              </div>
-            </div>
-
-            <button
-                type="button"
-                onClick={() => void signOut()}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
-                title="Se déconnecter"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-          </div>
-        ) : (
-          <button
-              type="button"
-              onClick={() => void signOut()}
-              className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center mx-auto text-slate-500 hover:text-red-600 transition-colors"
-              title="Se Déconnecter"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-        )}
-      </div>
     </div>
   );
 

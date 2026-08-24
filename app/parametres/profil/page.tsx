@@ -1,315 +1,77 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import {
-  getMySignatureUrl,
-  listOrganizationalUnits,
-  updateMyProfile,
-  uploadMySignature,
-} from '@/lib/org-client';
 import { useAuth, useCurrentUser } from '@/contexts/AuthContext';
-import { OrganizationalUnit } from '@/lib/types';
-import { isSupabaseDataMode } from '@/lib/data-mode';
+import { usePreferences, type UserPreferences } from '@/contexts/PreferencesContext';
+import { getMySignatureUrl, listOrganizationalUnits, updateMyProfile, uploadMySignature } from '@/lib/org-client';
+import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { isAllowedSignatureType } from '@/lib/upload-constraints';
-import {
-  UserCheck2,
-  FileSignature,
-  Building2,
-  Phone,
-  Mail,
-  Upload,
-  Save,
-  CheckCircle2,
-  User,
-  ShieldCheck,
-  Award,
-  X,
-} from 'lucide-react';
+import { can } from '@/lib/authorization/can';
+import { roleLabel } from '@/lib/role-labels';
+import type { OrganizationalUnit } from '@/lib/types';
+import { Bell, Check, FileSignature, Info, Languages, LockKeyhole, LogOut, MonitorCog, Save, ShieldCheck, UserRound, Upload, X } from 'lucide-react';
+
+type Tab = 'profile' | 'appearance' | 'notifications' | 'security' | 'preferences' | 'signature' | 'account';
+const tabs: Array<[Tab, string, React.ElementType]> = [['profile','Mon profil',UserRound],['appearance','Apparence',MonitorCog],['notifications','Notifications',Bell],['security','Sécurité',LockKeyhole],['preferences','Préférences',Languages],['signature','Signature',FileSignature],['account','À propos du compte',Info]];
+const accents: Array<[UserPreferences['accent'],string,string]> = [['blue','Bleu','#2563eb'],['red','Rouge','#dc2626'],['green','Vert','#16a34a'],['violet','Violet','#4f46e5'],['orange','Orange','#ea580c']];
+
+function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className={`relative h-6 w-11 rounded-full ${checked ? 'dfm-accent-bg' : 'bg-slate-300'}`}><span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow transition-all ${checked ? 'left-6' : 'left-1'}`} /></button>;
+}
+const Field = ({ label, value, disabled = true, onChange }: { label: string; value: string; disabled?: boolean; onChange?: (v:string)=>void }) => <label className="text-xs font-bold text-slate-700">{label}<input disabled={disabled} value={value} onChange={e => onChange?.(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 disabled:opacity-70" /></label>;
 
 export default function ProfilPage() {
-  const activeUser = useCurrentUser();
-  const { refreshProfile } = useAuth();
+  const user = useCurrentUser();
+  const { sessionUser, refreshProfile, signOut } = useAuth();
+  const { preferences, save } = usePreferences();
+  const [draft, setDraft] = useState(preferences);
+  const [tab, setTab] = useState<Tab>('profile');
   const [units, setUnits] = useState<OrganizationalUnit[]>([]);
-
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [title, setTitle] = useState('');
-  const [unitId, setUnitId] = useState('');
-  const [hasActiveSig, setHasActiveSig] = useState(false);
-  const [signatureUrl, setSignatureUrl] = useState('');
+  const [fullName, setFullName] = useState(user.fullName);
+  const [phone, setPhone] = useState(user.phone || '');
+  const [editing, setEditing] = useState(false);
+  const [signatureUrl, setSignatureUrl] = useState(user.signatureUrl || '');
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
-
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [passwords, setPasswords] = useState({ current: '', next: '', confirm: '' });
   const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ tone: 'success'|'error'; text: string } | null>(null);
+  const signatureAllowed = can(user, 'signature.gerer_propre') || can(user, 'signature.appliquer');
+  const unitName = units.find(u => u.id === user.unitId)?.name || user.unitId;
+  useEffect(() => setDraft(preferences), [preferences]);
+  useEffect(() => { void listOrganizationalUnits().then(setUnits).catch(()=>setUnits([])); if (signatureAllowed) void getMySignatureUrl().then(url => url && setSignatureUrl(url)).catch(()=>undefined); }, [signatureAllowed]);
+  const notify = (tone: 'success'|'error', text: string) => { setMessage({tone,text}); window.setTimeout(()=>setMessage(null),4500); };
+  const savePrefs = () => { save(draft); notify('success','Préférences enregistrées et appliquées.'); };
+  const saveProfile = async () => { setSaving(true); try { await updateMyProfile({ fullName: fullName.trim(), phone: phone.trim(), hasActiveSignature: Boolean(user.hasActiveSignature) }); await refreshProfile(); setEditing(false); notify('success','Informations personnelles enregistrées.'); } catch(e) { notify('error',e instanceof Error?e.message:'Échec.'); } finally { setSaving(false); } };
+  const changePassword = async () => { if(passwords.next.length<8)return notify('error','8 caractères minimum.'); if(passwords.next!==passwords.confirm)return notify('error','La confirmation ne correspond pas.'); if(!confirm('Confirmer la modification du mot de passe ?'))return; setSaving(true); try { const sb=createSupabaseBrowserClient(); if(!sb)throw new Error('Service indisponible.'); const check=await sb.auth.signInWithPassword({email:user.email,password:passwords.current}); if(check.error)throw new Error('Mot de passe actuel incorrect.'); const result=await sb.auth.updateUser({password:passwords.next}); if(result.error)throw result.error; setPasswords({current:'',next:'',confirm:''}); notify('success','Mot de passe modifié.'); } catch(e){notify('error',e instanceof Error?e.message:'Modification impossible.');} finally{setSaving(false);} };
+  const pickSignature=(e:React.ChangeEvent<HTMLInputElement>)=>{const file=e.target.files?.[0];if(!file)return;if(!isAllowedSignatureType(file.type,file.name))return notify('error','Formats acceptés : PNG, JPG, WEBP, SVG.');setSignatureFile(file);setSignatureUrl(URL.createObjectURL(file));};
+  const saveSignature=async()=>{if(!signatureFile)return;setSaving(true);try{setSignatureUrl(await uploadMySignature(signatureFile));setSignatureFile(null);await refreshProfile();notify('success','Signature enregistrée.');}catch(e){notify('error',e instanceof Error?e.message:'Import impossible.');}finally{setSaving(false);}};
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setFullName(activeUser.fullName || '');
-      setEmail(activeUser.email || '');
-      setPhone(activeUser.phone || '');
-      setTitle(activeUser.title || 'Cadre Administratif DFM');
-      setUnitId(activeUser.unitId || 'DFM');
-      setHasActiveSig(Boolean(activeUser.hasActiveSignature));
-      setSignatureUrl(activeUser.signatureUrl || '');
+  return <div className="mx-auto max-w-6xl space-y-5 pb-12 font-sans animate-fade-in">
+    <header className="rounded-3xl border border-slate-200/90 bg-white p-5 shadow-2xs"><p className="dfm-accent-text text-xs font-bold">Espace personnel sécurisé</p><h1 className="mt-1 text-xl font-extrabold text-slate-900">Profil & Paramètres</h1><p className="mt-1 text-xs text-slate-500">Gérez votre identité, votre environnement de travail et la sécurité de votre compte.</p></header>
+    {message&&<div className={`flex items-center gap-2 rounded-2xl border p-4 text-xs font-semibold ${message.tone==='success'?'border-emerald-200 bg-emerald-50 text-emerald-800':'border-red-200 bg-red-50 text-red-700'}`}>{message.tone==='success'?<Check className="h-4 w-4"/>:<X className="h-4 w-4"/>}{message.text}</div>}
+    <div className="grid items-start gap-5 lg:grid-cols-[240px_1fr]">
+      <aside className="rounded-3xl border border-slate-200/90 bg-white p-3 shadow-2xs"><div className="mb-3 border-b border-slate-100 p-3"><div className="dfm-accent-bg flex h-12 w-12 items-center justify-center rounded-2xl text-lg font-black text-white">{user.fullName.charAt(0)}</div><p className="mt-3 truncate text-sm font-bold text-slate-900">{user.fullName}</p><p className="truncate text-[11px] text-slate-500">{roleLabel(user.roleCode)}</p></div><nav className="space-y-1">{tabs.map(([id,label,Icon])=><button key={id} onClick={()=>setTab(id)} className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold ${tab===id?'dfm-accent-bg text-white':'text-slate-600 hover:bg-slate-100'}`}><Icon className="h-4 w-4"/>{label}</button>)}</nav></aside>
+      <main className="min-w-0 rounded-3xl border border-slate-200/90 bg-white p-5 shadow-2xs sm:p-6">
+        {tab==='profile'&&<section className="space-y-5"><div className="flex items-center justify-between gap-3"><div><h2 className="text-base font-bold">Mon profil</h2><p className="text-xs text-slate-500">Vos coordonnées personnelles autorisées.</p></div><button onClick={()=>setEditing(!editing)} className="rounded-xl border px-3 py-2 text-xs font-bold">{editing?'Annuler':'Modifier mes informations'}</button></div><div className="grid gap-4 sm:grid-cols-2"><Field label="Nom complet" value={fullName} disabled={!editing} onChange={setFullName}/><Field label="Téléphone" value={phone} disabled={!editing} onChange={setPhone}/><Field label="Adresse e-mail" value={user.email}/><Field label="Fonction" value={user.title||'Agent administratif DFM'}/><Field label="Rôle" value={roleLabel(user.roleCode)}/><Field label="Unité / service" value={unitName}/></div>{editing&&<button disabled={saving} onClick={()=>void saveProfile()} className="dfm-accent-bg inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white"><Save className="h-4 w-4"/>Enregistrer</button>}<p className="rounded-xl bg-slate-50 p-3 text-[11px] text-slate-500">Le rôle, l’unité et les permissions restent contrôlés exclusivement par le module Administration.</p></section>}
 
-      void listOrganizationalUnits()
-        .then(setUnits)
-        .catch(() => setUnits([]));
+        {tab==='appearance'&&<section className="space-y-6"><Title title="Apparence" text="Les changements sont appliqués à toute l’application."/><Choice title="Thème" values={['system','light','dark']} selected={draft.theme} labels={['Système','Clair','Sombre']} onPick={v=>setDraft({...draft,theme:v as UserPreferences['theme']})}/><div><h3 className="text-xs font-bold">Couleur d’accent</h3><div className="mt-2 flex flex-wrap gap-2">{accents.map(([v,l,c])=><button key={v} onClick={()=>setDraft({...draft,accent:v})} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${draft.accent===v?'border-slate-800':'border-slate-200'}`}><span className="h-4 w-4 rounded-full" style={{background:c}}/>{l}</button>)}</div></div><div className="grid gap-4 sm:grid-cols-2"><Select label="Densité" value={draft.density} options={[['comfortable','Confortable'],['compact','Compacte']]} onChange={v=>setDraft({...draft,density:v as UserPreferences['density']})}/><Select label="Taille du texte" value={draft.fontSize} options={[['small','Petite'],['normal','Normale'],['large','Grande']]} onChange={v=>setDraft({...draft,fontSize:v as UserPreferences['fontSize']})}/></div><SaveButton label="Enregistrer l’apparence" onClick={savePrefs}/></section>}
 
-      if (isSupabaseDataMode()) {
-        void getMySignatureUrl()
-          .then((url) => {
-            if (url) setSignatureUrl(url);
-          })
-          .catch(() => undefined);
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [activeUser]);
+        {tab==='notifications'&&<section className="space-y-5"><Title title="Notifications" text="Choisissez les alertes utiles à votre activité."/><div className="divide-y rounded-2xl border">{([['newMail','Nouveaux courriers'],['assignments','Nouvelles affectations'],['instructions','Consignes reçues'],['deadlines','Échéances approchantes'],['overdue','Retards de traitement'],['actions','Courriers nécessitant une action'],['decisions','Validation ou rejet'],['system','Notifications système'],['inApp','Dans l’application']] as Array<[string,string]>).map(([k,l])=><div key={k} className="flex items-center justify-between p-4"><span className="text-xs font-semibold">{l}</span><Toggle checked={draft.notifications[k]} onChange={v=>setDraft({...draft,notifications:{...draft.notifications,[k]:v}})}/></div>)}</div><div className="rounded-2xl border border-dashed p-4 text-xs"><b>E-mail</b><p className="mt-1 text-[11px] text-slate-500">Préparé pour une intégration future ; aucun envoi artificiel n’est activé.</p></div><SaveButton label="Enregistrer les notifications" onClick={savePrefs}/></section>}
 
-  const handleSignatureFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!isAllowedSignatureType(file.type, file.name)) {
-      alert('Formats acceptés : PNG, JPG, WEBP, SVG.');
-      e.target.value = '';
-      return;
-    }
-    setSignatureFile(file);
-    const preview = URL.createObjectURL(file);
-    setSignatureUrl(preview);
-    setHasActiveSig(true);
-  };
+        {tab==='security'&&<section className="space-y-5"><Title title="Sécurité" text="Session actuelle et modification du mot de passe."/><div className="grid gap-3 sm:grid-cols-2"><InfoCard label="Dernière connexion" value={sessionUser?.last_sign_in_at?new Date(sessionUser.last_sign_in_at).toLocaleString('fr-FR'):'Non disponible'}/><InfoCard label="Session actuelle" value="Navigateur actuel • session sécurisée"/></div><div className="space-y-3 rounded-2xl border p-4"><h3 className="text-xs font-bold">Modifier le mot de passe</h3>{(['current','next','confirm'] as const).map((k,i)=><input key={k} type="password" value={passwords[k]} onChange={e=>setPasswords({...passwords,[k]:e.target.value})} placeholder={['Mot de passe actuel','Nouveau mot de passe','Confirmation'][i]} className="w-full rounded-xl border p-3 text-xs"/>)}<p className="text-[11px] text-slate-500">Robustesse : {passwords.next.length>=12?'forte':passwords.next.length>=8?'moyenne':'insuffisante'}</p><SaveButton label="Changer le mot de passe" onClick={()=>void changePassword()}/></div></section>}
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setSuccessMessage(null);
-    setErrorMessage(null);
+        {tab==='preferences'&&<section className="space-y-5"><Title title="Préférences" text="Paramètres généraux d’utilisation."/><div className="grid gap-4 sm:grid-cols-2"><Select label="Langue" value={draft.language} options={[['fr','Français'],['en','English — bientôt disponible']]} onChange={v=>setDraft({...draft,language:v as 'fr'|'en'})}/><Select label="Format de date" value="DD/MM/YYYY" options={[['DD/MM/YYYY','JJ/MM/AAAA']]} onChange={()=>undefined}/><Select label="Affichage des courriers" value={draft.courierView} options={[['table','Vue tableau'],['list','Vue liste']]} onChange={v=>setDraft({...draft,courierView:v as 'table'|'list'})}/></div><SaveButton label="Enregistrer les préférences" onClick={savePrefs}/></section>}
 
-    try {
-      if (signatureFile) {
-        const url = await uploadMySignature(signatureFile);
-        setSignatureUrl(url);
-        setSignatureFile(null);
-      }
+        {tab==='signature'&&<section className="space-y-5"><Title title="Signature administrative" text="Signature utilisée dans le circuit officiel de validation."/>{!signatureAllowed?<div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-xs text-amber-800"><ShieldCheck className="mb-2 h-5 w-5"/>La signature n’est pas disponible pour votre rôle.</div>:<><div className="flex min-h-40 items-center justify-center rounded-2xl border border-dashed bg-slate-50 p-5">{signatureUrl?<img src={signatureUrl} alt="Aperçu signature" className="max-h-32 max-w-full object-contain"/>:<p className="text-xs text-slate-500">Aucune signature.</p>}</div><div className="flex flex-wrap gap-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold"><Upload className="h-4 w-4"/>Ajouter/remplacer<input hidden type="file" accept=".png,.jpg,.jpeg,.webp,.svg" onChange={pickSignature}/></label>{signatureFile&&<SaveButton label="Enregistrer la signature" onClick={()=>void saveSignature()}/>}<button onClick={()=>{setSignatureUrl('');setSignatureFile(null);void updateMyProfile({fullName:user.fullName,phone:user.phone,hasActiveSignature:false}).then(refreshProfile);}} className="rounded-xl border border-red-200 px-4 py-2.5 text-xs font-bold text-red-700">Désactiver</button></div></>}</section>}
 
-      await updateMyProfile({
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        unitId,
-        hasActiveSignature: hasActiveSig,
-      });
-
-      await refreshProfile();
-      setSuccessMessage(
-        'Vos informations de profil et vos préférences de signature ont été enregistrées avec succès !'
-      );
-      setTimeout(() => setSuccessMessage(null), 5000);
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : 'Échec de l’enregistrement');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-12 animate-fade-in font-sans">
-      <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2 text-[rgb(79,70,229)] text-xs font-semibold">
-            <UserCheck2 className="w-4 h-4 text-[rgb(79,70,229)]" />
-            <span>Espace Identité & Sécurité Personnelle</span>
-          </div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight mt-1">
-            Gestion de Profil & Signature Intérieure
-          </h1>
-          <p className="text-slate-500 text-xs mt-0.5 font-normal">
-            Mettez à jour vos coordonnées administratives et votre griffe de validation.
-          </p>
-        </div>
-
-        <div className="inline-flex items-center space-x-2 px-3 py-1.5 bg-indigo-50 border border-indigo-100 rounded-xl text-xs font-bold text-[rgb(79,70,229)] shrink-0">
-          <ShieldCheck className="w-4 h-4" />
-          <span>Compte Vérifié DFM</span>
-        </div>
-      </div>
-
-      {successMessage && (
-        <div className="p-4 bg-emerald-50 text-emerald-800 text-xs rounded-2xl border border-emerald-200 flex items-center space-x-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{successMessage}</span>
-        </div>
-      )}
-      {errorMessage && (
-        <div className="p-4 bg-red-50 text-red-700 text-xs rounded-2xl border border-red-200">
-          {errorMessage}
-        </div>
-      )}
-
-      <form onSubmit={handleSaveProfile} className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-2xs space-y-5 text-center">
-          <div className="w-24 h-24 rounded-3xl bg-indigo-50 border-2 border-indigo-100 text-[rgb(79,70,229)] flex items-center justify-center font-extrabold text-2xl shadow-2xs overflow-hidden mx-auto">
-            {fullName.charAt(0) || 'U'}
-          </div>
-
-          <div className="space-y-1">
-            <h2 className="text-sm font-extrabold text-slate-900">{fullName || activeUser.fullName}</h2>
-            <p className="text-xs text-[rgb(79,70,229)] font-semibold">{title || 'Cadre Administratif'}</p>
-            <p className="text-[11px] text-slate-400 font-mono">{email || activeUser.email}</p>
-          </div>
-
-          <div className="pt-3 border-t border-slate-100 text-left text-xs space-y-2">
-            <div className="flex items-center justify-between text-slate-600">
-              <span className="text-slate-400 font-medium">Unité:</span>
-              <span className="font-bold text-slate-900">
-                {units.find((u) => u.id === unitId)?.code || unitId}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-slate-600">
-              <span className="text-slate-400 font-medium">Signature:</span>
-              <span
-                className={`font-bold px-2 py-0.5 rounded-md text-[10px] ${
-                  hasActiveSig
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-100'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {hasActiveSig ? 'Active' : 'Inactive'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-2xs space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
-              <User className="w-4 h-4 text-[rgb(79,70,229)]" /> Identité administrative
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Nom complet</label>
-                <input
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700 flex items-center gap-1">
-                  <Mail className="w-3.5 h-3.5" /> Email
-                </label>
-                <input
-                  value={email}
-                  disabled
-                  className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-xl text-slate-500"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700 flex items-center gap-1">
-                  <Phone className="w-3.5 h-3.5" /> Téléphone
-                </label>
-                <input
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700">Titre / Fonction (affichage)</label>
-                <input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
-              </div>
-              <div className="space-y-1 md:col-span-2">
-                <label className="font-bold text-slate-700 flex items-center gap-1">
-                  <Building2 className="w-3.5 h-3.5" /> Unité de rattachement
-                </label>
-                <select
-                  value={unitId}
-                  onChange={(e) => setUnitId(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                >
-                  {units.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-2xs space-y-4">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
-              <FileSignature className="w-4 h-4 text-[rgb(79,70,229)]" /> Signature intérieure
-            </h3>
-
-            <div className="border-2 border-dashed border-slate-200 rounded-2xl p-5 bg-slate-50 text-center relative">
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                onChange={handleSignatureFileChange}
-                className="absolute inset-0 opacity-0 cursor-pointer"
-              />
-              {signatureUrl ? (
-                <div className="h-24 flex items-center justify-center bg-white rounded-xl border border-slate-200 mb-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={signatureUrl} alt="Signature" className="max-h-20 object-contain" />
-                </div>
-              ) : (
-                <Upload className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-              )}
-              <p className="text-xs font-semibold text-slate-700">
-                Glissez ou cliquez pour charger votre griffe (PNG, JPG, WEBP, SVG)
-              </p>
-              {signatureUrl && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setSignatureUrl('');
-                    setSignatureFile(null);
-                    setHasActiveSig(false);
-                  }}
-                  className="mt-2 inline-flex items-center gap-1 text-[11px] text-red-600 font-semibold"
-                >
-                  <X className="w-3.5 h-3.5" /> Retirer
-                </button>
-              )}
-            </div>
-
-            <label className="flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={hasActiveSig}
-                onChange={(e) => setHasActiveSig(e.target.checked)}
-                className="rounded border-slate-300 text-[rgb(79,70,229)]"
-              />
-              <Award className="w-4 h-4 text-[rgb(79,70,229)]" />
-              Activer l&apos;usage de la signature électronique
-            </label>
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[rgb(79,70,229)] hover:bg-[#4338CA] disabled:opacity-60 text-white text-xs font-bold"
-            >
-              <Save className="w-4 h-4" />
-              {saving ? 'Enregistrement…' : 'Enregistrer le profil'}
-            </button>
-          </div>
-        </div>
-      </form>
+        {tab==='account'&&<section className="space-y-5"><Title title="À propos du compte" text="Informations techniques et administratives."/><div className="grid gap-3 sm:grid-cols-2">{[['Identifiant',user.id],['Rôle',roleLabel(user.roleCode)],['Unité',unitName],['Statut',user.active?'Actif':'Inactif'],['Création',sessionUser?.created_at?new Date(sessionUser.created_at).toLocaleDateString('fr-FR'):'Non disponible'],['Dernière connexion',sessionUser?.last_sign_in_at?new Date(sessionUser.last_sign_in_at).toLocaleString('fr-FR'):'Non disponible'],['Version','DFM Courrier 1.0']].map(([l,v])=><InfoCard key={l} label={l} value={v}/>)}</div><button onClick={()=>confirm('Voulez-vous vraiment vous déconnecter ?')&&void signOut()} className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white"><LogOut className="h-4 w-4"/>Se déconnecter</button></section>}
+      </main>
     </div>
-  );
+  </div>;
 }
+
+const Title=({title,text}:{title:string;text:string})=><div><h2 className="text-base font-bold text-slate-900">{title}</h2><p className="text-xs text-slate-500">{text}</p></div>;
+const SaveButton=({label,onClick}:{label:string;onClick:()=>void})=><button type="button" onClick={onClick} className="dfm-accent-bg rounded-xl px-4 py-2.5 text-xs font-bold text-white">{label}</button>;
+const InfoCard=({label,value}:{label:string;value:string})=><div className="rounded-2xl bg-slate-50 p-4"><p className="text-[10px] font-bold uppercase text-slate-400">{label}</p><p className="mt-1 break-all text-xs font-semibold text-slate-800">{value}</p></div>;
+function Select({label,value,options,onChange}:{label:string;value:string;options:string[][];onChange:(v:string)=>void}){return <label className="text-xs font-bold">{label}<select value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-xl border bg-white p-3">{options.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>}
+function Choice({title,values,labels,selected,onPick}:{title:string;values:string[];labels:string[];selected:string;onPick:(v:string)=>void}){return <div><h3 className="text-xs font-bold">{title}</h3><div className="mt-2 grid gap-2 sm:grid-cols-3">{values.map((v,i)=><button key={v} onClick={()=>onPick(v)} className={`rounded-xl border p-3 text-xs font-bold ${selected===v?'dfm-accent-border dfm-accent-text bg-indigo-50':'border-slate-200'}`}>{labels[i]}</button>)}</div></div>}

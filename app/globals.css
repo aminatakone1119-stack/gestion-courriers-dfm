@@ -32,6 +32,52 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+:root[data-font-size='small'] { font-size: 14px; }
+:root[data-font-size='large'] { font-size: 18px; }
+:root[data-density='compact'] main { --dfm-density: .82; }
+:root[data-density='compact'] main .p-6 { padding: 1rem; }
+:root[data-density='compact'] main .p-5 { padding: .875rem; }
+:root[data-accent='blue'] { --dfm-accent: 37 99 235; }
+:root[data-accent='red'] { --dfm-accent: 220 38 38; }
+:root[data-accent='green'] { --dfm-accent: 22 163 74; }
+:root[data-accent='violet'] { --dfm-accent: 79 70 229; }
+:root[data-accent='orange'] { --dfm-accent: 234 88 12; }
+.dfm-accent-bg { background-color: rgb(var(--dfm-accent, 79 70 229)); }
+.dfm-accent-text { color: rgb(var(--dfm-accent, 79 70 229)); }
+.dfm-accent-border { border-color: rgb(var(--dfm-accent, 79 70 229)); }
+.dfm-accent-ring { --tw-ring-color: rgb(var(--dfm-accent, 79 70 229)); }
+
+/* Compatibilité avec les écrans historiques dont l'accent était codé en dur. */
+[class~="bg-[rgb(79,70,229)]"], [class~="bg-brand-600"], [class~="bg-indigo-600"] { background-color: rgb(var(--dfm-accent, 79 70 229)) !important; }
+[class~="text-[rgb(79,70,229)]"], [class~="text-brand-600"], [class~="text-indigo-600"], [class~="text-indigo-700"] { color: rgb(var(--dfm-accent, 79 70 229)) !important; }
+[class~="border-[rgb(79,70,229)]"], [class~="border-brand-600"], [class~="border-indigo-600"] { border-color: rgb(var(--dfm-accent, 79 70 229)) !important; }
+[class~="hover:bg-[#4338CA]"]:hover, [class~="hover:bg-brand-700"]:hover, [class~="hover:bg-indigo-700"]:hover { background-color: color-mix(in srgb, rgb(var(--dfm-accent, 79 70 229)) 82%, black) !important; }
+[class~="hover:text-[rgb(79,70,229)]"]:hover, [class~="hover:text-brand-600"]:hover { color: rgb(var(--dfm-accent, 79 70 229)) !important; }
+[class*="focus:border-[rgb(79,70,229)]"]:focus { border-color: rgb(var(--dfm-accent, 79 70 229)) !important; }
+[class*="focus:ring-[rgb(79,70,229)]"]:focus { --tw-ring-color: rgb(var(--dfm-accent, 79 70 229) / .25) !important; }
+.dark body, .dark .bg-background { background-color: #0f172a !important; color: #e2e8f0; }
+.dark .bg-white { background-color: #1e293b !important; }
+.dark [class~="bg-white/95"] { background-color: rgb(15 23 42 / .95) !important; }
+.dark [class~="bg-white/90"], .dark [class~="bg-white/80"] { background-color: rgb(30 41 59 / .92) !important; }
+.dark [class~="bg-slate-50/50"], .dark [class~="bg-slate-50/80"] { background-color: rgb(15 23 42 / .72) !important; }
+.dark .bg-slate-50, .dark .bg-slate-50\/50 { background-color: #0f172a !important; }
+.dark .text-slate-900, .dark .text-slate-800 { color: #f1f5f9 !important; }
+.dark .text-slate-700, .dark .text-slate-600, .dark .text-slate-500 { color: #cbd5e1 !important; }
+.dark .border-slate-200, .dark .border-slate-200\/90, .dark .border-slate-100 { border-color: #334155 !important; }
+
+/* La connexion reste volontairement claire, indépendamment du thème mémorisé. */
+.dark .login-light-surface.bg-white,
+.dark .login-light-surface .bg-white { background-color: #fff !important; }
+.dark .login-light-surface [class~="bg-white/95"] { background-color: rgb(255 255 255 / .95) !important; }
+.dark .login-light-surface [class~="bg-slate-50/80"] { background-color: rgb(248 250 252 / .8) !important; }
+.dark .login-light-surface .bg-slate-50 { background-color: #f8fafc !important; }
+.dark .login-light-surface .text-slate-900 { color: #0f172a !important; }
+.dark .login-light-surface .text-slate-800 { color: #1e293b !important; }
+.dark .login-light-surface .text-slate-700 { color: #334155 !important; }
+.dark .login-light-surface .text-slate-500 { color: #64748b !important; }
+.dark .login-light-surface .border-slate-200 { border-color: #e2e8f0 !important; }
+.dark .login-light-surface .border-slate-100 { border-color: #f1f5f9 !important; }
+
 /* Custom discreet scrollbar */
 ::-webkit-scrollbar {
   width: 5px;
@@ -52,11 +98,19 @@ body {
 }
 
 @media print {
+  @page { size: A4 portrait; margin: 0; }
+  html, body { width: 210mm; background: white !important; }
   .no-print {
     display: none !important;
   }
   .print-only {
     display: block !important;
   }
+  body:has(.document-editor-shell) aside,
+  body:has(.document-editor-shell) > div > div > header { display: none !important; }
+  body:has(.document-editor-shell) main { overflow: visible !important; padding: 0 !important; }
+  .document-editor-shell, .a4-document { margin: 0 !important; width: 210mm !important; max-width: none !important; box-shadow: none !important; }
+  .document-keep, .document-avoid-break { break-inside: avoid; page-break-inside: avoid; }
+  .document-rich-body p, .document-rich-body li { orphans: 3; widows: 3; }
 }
 

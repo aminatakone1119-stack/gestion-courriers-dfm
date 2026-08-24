@@ -1,181 +1,41 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { Search, MapPin, CalendarDays, Building2, CircleCheck, Paperclip } from 'lucide-react';
-import { listIncomingCouriers } from '@/lib/courier-client';
-import { ORGANIZATIONAL_UNITS } from '@/lib/constants';
-import type { Courier } from '@/lib/types';
-import { StatusBadge } from '@/components/ui/StatusBadge';
-import { FicheInstructionTag } from '@/components/ui/FicheInstructionTag';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Filter, Loader2, Search } from 'lucide-react';
+import { useCurrentUser } from '@/contexts/AuthContext';
+import { getCourierTracking } from '@/lib/courier-tracking-client';
+import type { CourierTrackingFilters, CourierTrackingResponse } from '@/lib/courier-tracking';
+import type { OrganizationalUnit } from '@/lib/types';
+import { listOrganizationalUnits } from '@/lib/org-client';
+import { TrackingStats } from '@/components/tracking/TrackingStats';
+import { TrackingFilters } from '@/components/tracking/TrackingFilters';
+import { TrackingTable } from '@/components/tracking/TrackingTable';
+import { TrackingPagination } from '@/components/tracking/TrackingPagination';
 
-function formatDate(value?: string) {
-  if (!value) return 'Non renseignée';
-  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+const EMPTY:CourierTrackingResponse={items:[],total:0,page:1,pageSize:20,stats:{active:0,pendingReview:0,overdue:0,pendingSignature:0,completed:0,registered:0,transmitted:0,inProcessing:0}};
+
+function TrackingContent(){
+  const user=useCurrentUser();const params=useSearchParams();const router=useRouter();const pathname=usePathname();
+  const [search,setSearch]=useState(params.get('search')??'');const [filters,setFilters]=useState<CourierTrackingFilters>(()=>({page:Number(params.get('page'))||1,pageSize:20,direction:(params.get('direction') as CourierTrackingFilters['direction'])||'ALL',status:(params.get('status') as CourierTrackingFilters['status'])||'ALL',unitId:params.get('unit')||undefined,priority:(params.get('priority') as CourierTrackingFilters['priority'])||'ALL',deadlineState:(params.get('deadline') as CourierTrackingFilters['deadlineState'])||'ALL',sort:(params.get('sort') as CourierTrackingFilters['sort'])||'RECENT'}));
+  const [data,setData]=useState(EMPTY);const [units,setUnits]=useState<OrganizationalUnit[]>([]);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [showFilters,setShowFilters]=useState(false);const request=useRef(0);
+  useEffect(()=>{void listOrganizationalUnits().then(setUnits).catch(()=>setUnits([]))},[]);
+  useEffect(()=>{const timer=window.setTimeout(()=>{const id=++request.current;setLoading(true);setError('');void getCourierTracking({...filters,search:search.trim()||undefined}).then(result=>{if(id===request.current)setData(result)}).catch(cause=>{if(id===request.current)setError(cause instanceof Error?cause.message:'Chargement impossible.')}).finally(()=>{if(id===request.current)setLoading(false)});},300);return()=>window.clearTimeout(timer)},[filters,search]);
+  useEffect(()=>{const next=new URLSearchParams();if(search.trim())next.set('search',search.trim());if((filters.direction??'ALL')!=='ALL')next.set('direction',String(filters.direction));if((filters.status??'ALL')!=='ALL')next.set('status',String(filters.status));if(filters.unitId)next.set('unit',filters.unitId);if((filters.priority??'ALL')!=='ALL')next.set('priority',String(filters.priority));if((filters.deadlineState??'ALL')!=='ALL')next.set('deadline',String(filters.deadlineState));if((filters.sort??'RECENT')!=='RECENT')next.set('sort',String(filters.sort));if((filters.page??1)>1)next.set('page',String(filters.page));router.replace(next.size?`${pathname}?${next}`:pathname,{scroll:false})},[filters,pathname,router,search]);
+  const patch=(value:Partial<CourierTrackingFilters>)=>setFilters(current=>({...current,...value}));
+  const reset=()=>{setSearch('');setFilters({page:1,pageSize:20,direction:'ALL',status:'ALL',priority:'ALL',deadlineState:'ALL',sort:'RECENT'})};
+  const quick=(value:{status?:string;deadlineState?:string})=>patch({status:(value.status as CourierTrackingFilters['status'])??'ALL',deadlineState:(value.deadlineState as CourierTrackingFilters['deadlineState'])??'ALL',page:1});
+  const reviewLabel=user.roleCode==='SECRETAIRE_COURRIER'?'Transmis à la Directrice':'À examiner';
+  return <div className="mx-auto max-w-7xl space-y-4 pb-10">
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h1 className="text-xl font-bold text-slate-900">Suivi des courriers</h1><p className="mt-1 text-xs text-slate-500">Suivez l’avancement, les affectations et le parcours des dossiers.</p></div><div className="flex w-full gap-2 sm:max-w-xl"><div className="relative flex-1"><Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400"/><input value={search} onChange={e=>{setSearch(e.target.value);patch({page:1})}} placeholder="N°, objet, expéditeur, destinataire…" className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-xs outline-none focus:border-indigo-400"/></div><button type="button" onClick={()=>setShowFilters(value=>!value)} className="inline-flex items-center gap-2 rounded-xl border bg-white px-3 text-xs font-bold"><Filter className="h-4 w-4"/>Filtres</button></div></header>
+    <TrackingStats role={user.roleCode} stats={data.stats} onFilter={quick}/>
+    <div className="flex flex-wrap gap-2">{[{label:'Tous',patch:{status:'ALL',deadlineState:'ALL'}},{label:reviewLabel,patch:{status:'A_EXAMINER'}},{label:'En cours',patch:{status:'EN_TRAITEMENT'}},{label:'En retard',patch:{deadlineState:'OVERDUE'}},{label:'À signer',patch:{status:'EN_ATTENTE_SIGNATURE'}},{label:'Terminés',patch:{status:'TERMINE'}}].filter(item=>!(item.label==='À signer'&&user.roleCode==='SECRETAIRE_COURRIER')).map(item=><button key={item.label} onClick={()=>quick(item.patch)} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:border-indigo-300 hover:text-indigo-700">{item.label}</button>)}</div>
+    {showFilters&&<TrackingFilters filters={filters} units={units} role={user.roleCode} onChange={patch} onReset={reset}/>}
+    {error&&<div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</div>}
+    {loading&&data.items.length===0?<div className="flex min-h-48 items-center justify-center gap-2 text-xs text-slate-500"><Loader2 className="h-4 w-4 animate-spin"/>Chargement du suivi…</div>:data.items.length===0?<div className="rounded-2xl border bg-white p-8 text-center text-xs text-slate-500">Aucun courrier ne correspond aux critères.</div>:<TrackingTable items={data.items} role={user.roleCode}/>}
+    {loading&&data.items.length>0&&<p className="text-center text-[10px] text-slate-400">Actualisation…</p>}
+    <TrackingPagination page={data.page} pageSize={data.pageSize} total={data.total} onPage={page=>patch({page})}/>
+  </div>;
 }
 
-function unitLabel(unitId?: string) {
-  if (!unitId) return 'DFM / Secrétariat';
-  return ORGANIZATIONAL_UNITS.find((unit) => unit.id === unitId)?.name ?? unitId;
-}
-
-function lastProcessingUnit(courier: Courier) {
-  const completed = courier.assignments
-    .filter((assignment) => assignment.completedAt)
-    .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))[0];
-  if (completed) return { unit: unitLabel(completed.unitId), date: completed.completedAt };
-
-  const active = courier.assignments
-    .filter((assignment) => assignment.status === 'EN_COURS' || assignment.status === 'RECUE')
-    .sort((a, b) => (b.acknowledgedAt ?? b.assignedAt).localeCompare(a.acknowledgedAt ?? a.assignedAt))[0];
-  if (active) return { unit: unitLabel(active.unitId), date: active.acknowledgedAt ?? active.assignedAt };
-
-  const assigned = courier.assignments.at(-1);
-  return assigned
-    ? { unit: unitLabel(assigned.unitId), date: assigned.assignedAt }
-    : { unit: 'DFM / Secrétariat', date: courier.updatedAt };
-}
-
-function assignmentStatusLabel(status: string) {
-  const labels: Record<string, string> = {
-    ASSIGNEE: 'À recevoir',
-    RECUE: 'Reçu',
-    EN_COURS: 'En cours',
-    TERMINEE: 'Terminé',
-    REJETEE_ERREUR: 'Erreur signalée',
-  };
-  return labels[status] ?? status;
-}
-
-function latestDecisionWithInstructions(courier: Courier) {
-  return [...courier.decisions]
-    .filter((decision) => decision.instructions.length > 0)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-}
-
-export default function SuiviCourriersPage() {
-  const [couriers, setCouriers] = useState<Courier[]>([]);
-  const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let alive = true;
-    void listIncomingCouriers()
-      .then((items) => {
-        if (alive) setCouriers(items);
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    return () => { alive = false; };
-  }, []);
-
-  const visibleCouriers = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('fr-FR');
-    if (!normalized) return couriers;
-    return couriers.filter((courier) =>
-      [courier.internalNumber, courier.subject, courier.sender, courier.currentStep]
-        .filter(Boolean)
-        .some((value) => String(value).toLocaleLowerCase('fr-FR').includes(normalized))
-    );
-  }, [couriers, query]);
-
-  return (
-    <div className="max-w-7xl mx-auto space-y-6 pb-12 font-sans">
-      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-2xs">
-        <h1 className="text-xl font-bold text-slate-900">Suivi des courriers</h1>
-        <p className="mt-1 text-xs text-slate-500">Consultez l’étape actuelle, les annotations et la dernière structure ayant traité chaque dossier.</p>
-        <div className="relative mt-5 max-w-xl">
-          <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher par numéro, objet ou expéditeur" className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-900" />
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="p-8 text-center text-xs text-slate-500">Chargement du suivi…</div>
-      ) : visibleCouriers.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-slate-200 p-8 text-center text-xs text-slate-500">Aucun courrier ne correspond à la recherche.</div>
-      ) : (
-        <div className="space-y-3">
-          {visibleCouriers.map((courier) => {
-            const lastUnit = lastProcessingUnit(courier);
-            const completed = courier.status === 'TERMINE' || courier.status === 'ARCHIVE';
-            const instructionDecision = latestDecisionWithInstructions(courier);
-            return (
-              <article key={courier.id} className="bg-white rounded-3xl border border-slate-200 p-5 shadow-2xs grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-4 min-w-0">
-                  <p className="text-xs font-mono font-bold text-indigo-700">{courier.internalNumber}</p>
-                  <h2 className="mt-1 text-sm font-bold text-slate-900 truncate">{courier.subject}</h2>
-                  <p className="mt-1 text-xs text-slate-500 truncate">Expéditeur : {courier.sender}</p>
-                </div>
-                <div className="lg:col-span-3 space-y-1">
-                  <StatusBadge status={courier.status} size="sm" />
-                  <p className={`text-xs font-semibold ${completed ? 'text-emerald-700' : 'text-slate-700'}`}>
-                    {completed ? 'Traitement terminé' : courier.currentStep || 'En cours de suivi'}
-                  </p>
-                </div>
-                <div className="lg:col-span-3 flex gap-2 text-xs text-slate-600">
-                  <Building2 className="w-4 h-4 text-indigo-500 shrink-0" />
-                  <div><p className="font-semibold text-slate-800">Dernière structure</p><p>{lastUnit.unit}</p></div>
-                </div>
-                <div className="lg:col-span-2 flex gap-2 text-xs text-slate-600">
-                  {completed ? <CircleCheck className="w-4 h-4 text-emerald-600 shrink-0" /> : <CalendarDays className="w-4 h-4 text-slate-400 shrink-0" />}
-                  <div><p className="font-semibold text-slate-800">{completed ? 'Terminé le' : 'Dernière mise à jour'}</p><p>{formatDate(courier.closedAt ?? lastUnit.date ?? courier.updatedAt)}</p></div>
-                </div>
-                {courier.assignments.length > 0 && (
-                  <div className="lg:col-span-12 border-t border-slate-100 pt-3">
-                    <p className="mb-2 text-xs font-bold text-slate-800">Suivi par structure destinataire</p>
-                    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                      {courier.assignments.map((assignment) => {
-                        const actionDate = assignment.completedAt ?? assignment.acknowledgedAt ?? assignment.assignedAt;
-                        return (
-                          <div key={assignment.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="font-bold text-slate-800">{unitLabel(assignment.unitId)}</p>
-                              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700 border border-slate-200">{assignmentStatusLabel(assignment.status)}</span>
-                            </div>
-                            <p className="mt-1 text-[11px] text-slate-500">{formatDate(actionDate)}</p>
-                            {assignment.notes && <p className="mt-2 border-t border-slate-200 pt-2 text-[11px] text-slate-600">{assignment.notes}</p>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-                {courier.documents.length > 0 && (
-                  <div className="lg:col-span-12 border-t border-slate-100 pt-3">
-                    <p className="mb-2 text-xs font-bold text-slate-800">Documents et résultats joints</p>
-                    <div className="flex flex-wrap gap-2">
-                      {courier.documents.map((document) => (
-                        <a key={document.id} href={document.fileUrl} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100">
-                          <Paperclip className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-                          <span className="truncate">{document.title}</span>
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {courier.decisions.at(-1)?.observationDfm && (
-                  <div className="lg:col-span-12 pt-3 border-t border-slate-100 flex gap-2 text-xs text-slate-600"><MapPin className="w-4 h-4 text-indigo-500 shrink-0" /><span><strong className="text-slate-800">Annotation DFM :</strong> {courier.decisions.at(-1)?.observationDfm}</span></div>
-                )}
-                {instructionDecision && (
-                  <div className="lg:col-span-12 flex items-start gap-2 text-xs text-slate-600">
-                    <CircleCheck className="mt-1 w-4 h-4 text-indigo-500 shrink-0" />
-                    <div>
-                      <strong className="text-slate-800">Dernière décision de la Direction :</strong>
-                      <div className="mt-1 flex flex-wrap">
-                        {instructionDecision.instructions.map((instruction) => (
-                          <FicheInstructionTag key={instruction} code={instruction} />
-                        ))}
-                      </div>
-                      <span className="text-[11px] text-slate-500">{formatDate(instructionDecision.createdAt)}</span>
-                    </div>
-                  </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
+export default function SuiviCourriersPage(){return <Suspense fallback={<div className="flex min-h-64 items-center justify-center text-xs text-slate-500">Chargement du suivi…</div>}><TrackingContent/></Suspense>}

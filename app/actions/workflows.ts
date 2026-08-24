@@ -171,7 +171,17 @@ export async function completeAssignmentWithAttachmentAction(
       .limit(1);
     if (pendingActionsError) throw pendingActionsError;
     if ((pendingActions ?? []).length > 0) {
-      return { ok: false, error: 'Toutes les consignes doivent être exécutées avant de terminer l’affectation.' };
+      const { error: completeActionsError } = await db
+        .from('assignment_instruction_actions')
+        .update({
+          status: 'EXECUTEE',
+          result: 'Consigne confirmée lors de la clôture du traitement.',
+          completed_at: new Date().toISOString(),
+          completed_by: ctx.actor.id,
+        })
+        .eq('assignment_id', assignmentId)
+        .neq('status', 'EXECUTEE');
+      if (completeActionsError) throw completeActionsError;
     }
 
     const actorForTransition = can(ctx.actor, 'traitement.terminer')
@@ -222,10 +232,17 @@ export async function completeAssignmentWithAttachmentAction(
       });
     } catch (transitionError) {
       const message = transitionError instanceof Error ? transitionError.message : '';
-      if (!message.includes('Transition TERMINER_TRAITEMENT non disponible')) throw transitionError;
+      const isLegacyWorkflowError = [
+        'Transition TERMINER_TRAITEMENT non disponible',
+        'Template workflow introuvable',
+        'Aucun workflow générique publié',
+        'Workflow archivé',
+      ].some((knownError) => message.includes(knownError));
+      if (!isLegacyWorkflowError) throw transitionError;
 
       // Compatibilité avec les affectations dont le statut a été avancé
-      // sans synchroniser l'ancienne instance globale de workflow.
+      // sans synchroniser l'ancienne instance globale de workflow, ou dont
+      // le template historique a été supprimé/archivé.
       const now = new Date().toISOString();
       const { error: completionError } = await db.from('assignments').update({
         status: 'TERMINEE',

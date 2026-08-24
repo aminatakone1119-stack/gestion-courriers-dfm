@@ -708,16 +708,16 @@ function instructionActionDefinition(instructionCode: string): { action_label: s
     A_REMETTRE_A_L_INTERESSE: { action_label: 'Confirmer la remise à l’intéressé', requires_report: false },
     MEN_PARLER: { action_label: 'Confirmer l’échange avec la Directrice', requires_report: false },
     ME_RAPPELER: { action_label: 'Confirmer le rappel', requires_report: false },
-    POUR_ELEMENT_REPONSE: { action_label: 'Renseigner l’élément de réponse', requires_report: true },
-    DISPOSITION_A_PRENDRE: { action_label: 'Décrire la disposition prise', requires_report: true },
-    POUR_EXPLOITATION: { action_label: 'Renseigner le résultat de l’exploitation', requires_report: true },
-    A_SUIVRE: { action_label: 'Renseigner le suivi effectué', requires_report: true },
-    POUR_RENDRE_COMPTE: { action_label: 'Envoyer le compte rendu', requires_report: true },
-    A_CORRIGER: { action_label: 'Décrire la correction effectuée', requires_report: true },
-    ETUDE: { action_label: 'Renseigner le résultat de l’étude', requires_report: true },
-    SYNTHESE: { action_label: 'Renseigner la synthèse', requires_report: true },
+    POUR_ELEMENT_REPONSE: { action_label: 'Renseigner l’élément de réponse', requires_report: false },
+    DISPOSITION_A_PRENDRE: { action_label: 'Décrire la disposition prise', requires_report: false },
+    POUR_EXPLOITATION: { action_label: 'Renseigner le résultat de l’exploitation', requires_report: false },
+    A_SUIVRE: { action_label: 'Renseigner le suivi effectué', requires_report: false },
+    POUR_RENDRE_COMPTE: { action_label: 'Envoyer le compte rendu', requires_report: false },
+    A_CORRIGER: { action_label: 'Décrire la correction effectuée', requires_report: false },
+    ETUDE: { action_label: 'Renseigner le résultat de l’étude', requires_report: false },
+    SYNTHESE: { action_label: 'Renseigner la synthèse', requires_report: false },
   };
-  return definitions[instructionCode] ?? { action_label: 'Réaliser la consigne', requires_report: true };
+  return definitions[instructionCode] ?? { action_label: 'Réaliser la consigne', requires_report: false };
 }
 
 function mapStep(row: Record<string, unknown>): WorkflowStep {

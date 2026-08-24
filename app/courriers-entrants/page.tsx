@@ -12,6 +12,7 @@ import { useDfmDataRefresh } from '@/hooks/use-dfm-data-refresh';
 import { can } from '@/lib/authorization/can';
 import { showError } from '@/lib/ui-feedback';
 import { readCached, writeCached } from '@/lib/client-cache';
+import { getCourierDisplayStatus } from '@/lib/courier-display-status';
 import {
   Inbox,
   FilePlus,
@@ -137,16 +138,10 @@ export default function CourriersEntrantsPage() {
     finally { setDeleteCourierId(null); }
   };
   const visibleStatusFilters = statusFiltersByRole[activeUser.roleCode] ?? ['ALL', 'BROUILLON', 'ENREGISTRE', 'A_EXAMINER', 'IMPUTE', 'EN_TRAITEMENT', 'RETOUR_SECRETARIAT', 'EN_ATTENTE_SIGNATURE', 'TERMINE', 'REJETE', 'ARCHIVE'].map((value) => ({ value, label: value === 'ALL' ? 'Tous' : value }));
-  const secretaryStatusLabels: Partial<Record<Courier['status'], string>> = {
-    ENREGISTRE: 'À transmettre',
-    A_EXAMINER: 'Transmis à la direction',
-    RETOUR_SECRETARIAT: 'À corriger',
-    TERMINE: 'Classé directement',
-    REJETE: 'Sans suite',
-    ARCHIVE: 'Archivé',
-  };
-  const contextualStatusLabel = (status: Courier['status']) =>
-    activeUser.roleCode === 'SECRETAIRE_COURRIER' ? secretaryStatusLabels[status] : undefined;
+  const contextualStatusLabel = (status: Courier['status']) => getCourierDisplayStatus({
+    courier: { status },
+    role: activeUser.roleCode,
+  });
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-10 animate-fade-in font-sans">

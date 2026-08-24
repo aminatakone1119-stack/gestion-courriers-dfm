@@ -8,6 +8,18 @@ import type { OrganizationalUnit } from '@/lib/types';
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
+export type StoredPreferences = { theme: string; accent: string; density: string; fontSize: string; language: string; dateFormat: string; courierView: string; notifications: Record<string, boolean> };
+
+export async function getMyPreferencesAction(): Promise<ActionResult<StoredPreferences | null>> {
+  const ctx = await requireCtx(); if (!ctx.ok) return { ok: false, error: ctx.error };
+  try { const { data, error } = await (ctx.supabase as any).from('user_preferences').select('*').eq('user_id', ctx.actor.id).maybeSingle(); if (error) throw error; return { ok: true, data: data ? { theme:data.theme, accent:data.accent_color, density:data.density, fontSize:data.font_size, language:data.language, dateFormat:data.date_format, courierView:data.courier_view, notifications:data.notification_preferences ?? {} } : null }; } catch(e) { return { ok:false,error:err(e) }; }
+}
+
+export async function saveMyPreferencesAction(input: StoredPreferences): Promise<ActionResult<true>> {
+  const ctx = await requireCtx(); if (!ctx.ok) return { ok:false,error:ctx.error };
+  try { const { error } = await (ctx.supabase as any).from('user_preferences').upsert({ user_id:ctx.actor.id, theme:input.theme, accent_color:input.accent, density:input.density, font_size:input.fontSize, language:input.language, date_format:input.dateFormat, courier_view:input.courierView, notification_preferences:input.notifications, updated_at:new Date().toISOString() }); if(error)throw error; return {ok:true,data:true}; } catch(e){return {ok:false,error:err(e)};}
+}
+
 async function requireCtx() {
   if (!isSupabaseDataMode()) {
     return { ok: false as const, error: 'Backend Supabase requis.' };

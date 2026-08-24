@@ -14,6 +14,7 @@ export default function NouveauCourrierSortantPage() {
   const [recipient, setRecipient] = useState('');
   const [subject, setSubject] = useState('');
   const [documentDate, setDocumentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [courierType, setCourierType] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -36,8 +37,8 @@ export default function NouveauCourrierSortantPage() {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError(null);
-    if (recipient.trim().length < 3 || subject.trim().length < 5) {
-      setFormError('Renseignez un destinataire d’au moins 3 caractères et un objet d’au moins 5 caractères.');
+    if (recipient.trim().length < 3 || subject.trim().length < 5 || !courierType.trim()) {
+      setFormError('Renseignez le destinataire, le type de courrier et un objet d’au moins 5 caractères.');
       return;
     }
 
@@ -47,6 +48,7 @@ export default function NouveauCourrierSortantPage() {
         recipientExternal: recipient.trim(),
         subject: subject.trim(),
         documentDate,
+        courierType: courierType.trim(),
         description: description.trim(),
       });
       router.push('/courriers-sortants');
@@ -101,9 +103,13 @@ export default function NouveauCourrierSortantPage() {
               <label htmlFor="recipient" className="text-xs font-bold text-slate-800">Destinataire *</label>
               <input id="recipient" required value={recipient} onChange={(event) => setRecipient(event.target.value)} placeholder="Ex. Direction générale du budget" className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-medium outline-none transition-all focus:border-[rgb(79,70,229)] focus:bg-white focus:ring-2 focus:ring-[rgb(79,70,229)]/20" />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 sm:col-span-2">
               <label htmlFor="date" className="text-xs font-bold text-slate-800">Date du courrier *</label>
               <input id="date" type="date" required value={documentDate} onChange={(event) => setDocumentDate(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs outline-none transition-all focus:border-[rgb(79,70,229)] focus:bg-white focus:ring-2 focus:ring-[rgb(79,70,229)]/20" />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <label htmlFor="courierType" className="text-xs font-bold text-slate-800">Type de courrier *</label>
+              <input id="courierType" required value={courierType} onChange={(event) => setCourierType(event.target.value)} placeholder="Ex. Note de service, lettre, réponse" className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-medium outline-none transition-all focus:border-[rgb(79,70,229)] focus:bg-white focus:ring-2 focus:ring-[rgb(79,70,229)]/20" />
             </div>
           </div>
 

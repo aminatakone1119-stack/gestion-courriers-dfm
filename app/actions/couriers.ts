@@ -348,7 +348,6 @@ export async function completeInstructionAction(
 
     const { data: action } = await db.from('assignment_instruction_actions').select('requires_report, status').eq('id', instructionActionId).eq('assignment_id', assignmentId).maybeSingle();
     if (!action) return { ok: false, error: 'Consigne introuvable.' };
-    if (action.requires_report && !result?.trim()) return { ok: false, error: 'Un résultat ou compte rendu est obligatoire pour cette consigne.' };
     const { error } = await db.from('assignment_instruction_actions').update({ status: 'EXECUTEE', result: result?.trim() || 'Consigne confirmée comme exécutée.', completed_at: new Date().toISOString(), completed_by: ctx.actor.id }).eq('id', instructionActionId).eq('assignment_id', assignmentId);
     if (error) throw error;
     const courier = await createCourierRepository(ctx.supabase).getCourierById(assignment.courier_id);
@@ -392,6 +391,7 @@ export async function registerOutgoingCourierAction(input: {
   recipientExternal: string;
   subject: string;
   documentDate?: string;
+  courierType: string;
   description?: string;
   linkedCourierId?: string;
   fileName?: string;

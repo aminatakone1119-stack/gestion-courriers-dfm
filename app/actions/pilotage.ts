@@ -69,6 +69,24 @@ function matchesFilters(c: Courier, f: CourierSearchFilters): boolean {
   return true;
 }
 
+function isCourierInActorQueue(c: Courier, actor: Awaited<ReturnType<typeof loadCurrentActor>>): boolean {
+  if (!actor) return false;
+
+  const hasOwnActiveAssignment = c.assignments.some((assignment) =>
+    !['TERMINEE', 'REJETEE_ERREUR'].includes(assignment.status) && (
+      assignment.assignedUserId === actor.id ||
+      assignment.unitId === actor.unitId ||
+      (actor.roleCode === 'SECRETAIRE_COURRIER' && assignment.unitId === 'SECRETARIAT_PARTICULIER')
+    )
+  );
+  if (hasOwnActiveAssignment) return true;
+
+  if (c.registeredBy === actor.id && ['ENREGISTRE', 'REJETE'].includes(c.status)) return true;
+  if (c.status === 'A_EXAMINER' && can(actor, 'courrier.examiner')) return true;
+  if (c.direction === 'SORTANT' && c.status === 'EN_ATTENTE_SIGNATURE' && can(actor, 'signature.appliquer')) return true;
+  return false;
+}
+
 export async function searchCouriersAction(
   filters: CourierSearchFilters
 ): Promise<ActionResult<Courier[]>> {
@@ -86,7 +104,10 @@ export async function searchCouriersAction(
     const all = [...incoming, ...outgoing].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-    return { ok: true, data: all.filter((c) => matchesFilters(c, filters)) };
+    const visible = filters.overdueOnly
+      ? all.filter((courier) => isCourierInActorQueue(courier, ctx.actor))
+      : all;
+    return { ok: true, data: visible.filter((c) => matchesFilters(c, filters)) };
   } catch (e) {
     return { ok: false, error: err(e) };
   }
