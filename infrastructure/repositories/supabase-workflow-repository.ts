@@ -402,6 +402,24 @@ export class SupabaseWorkflowRepository implements WorkflowRepository {
   }
 
   async archiveTemplate(templateId: string): Promise<WorkflowTemplate> {
+    const template = await this.getTemplateById(templateId);
+    if (!template) throw new Error('Template introuvable');
+
+    if (template.status === 'PUBLISHED') {
+      const { count, error: countError } = await (this.client as any)
+        .from('workflow_templates')
+        .select('id', { count: 'exact', head: true })
+        .eq('code', template.code)
+        .eq('status', 'PUBLISHED')
+        .neq('id', templateId);
+      if (countError) throw countError;
+      if (!count) {
+        throw new Error(
+          'Impossible d\u2019archiver le seul workflow publié de ce circuit. Publiez d\u2019abord une autre version.'
+        );
+      }
+    }
+
      
     const { error } = await (this.client as any)
       .from('workflow_templates')
