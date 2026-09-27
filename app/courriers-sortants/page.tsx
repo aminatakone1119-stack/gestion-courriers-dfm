@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  listOutgoingCouriers,
+  getCourierById,
+  listOutgoingCourierItems,
   dispatchOutgoingCourier,
   updateOutgoingCourier,
   submitCourierToReview,
@@ -11,20 +12,29 @@ import {
 import { useCurrentUser } from '@/contexts/AuthContext';
 import { useDfmDataRefresh } from '@/hooks/use-dfm-data-refresh';
 import { can } from '@/lib/authorization/can';
-import { Courier } from '@/lib/types';
+import type { Courier, CourierListItem, CourierStatus, PriorityLevel } from '@/lib/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { showError } from '@/lib/ui-feedback';
-import { readCached, writeCached } from '@/lib/client-cache';
 import { getCourierDisplayStatus } from '@/lib/courier-display-status';
-import { Send, FilePlus, X, AlertCircle, Edit2, Save, Truck, Printer, Eye } from 'lucide-react';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { Send, FilePlus, X, AlertCircle, Edit2, Save, Truck, Printer, Eye, Search } from 'lucide-react';
 
 export default function CourriersSortantsPage() {
   const activeUser = useCurrentUser();
-  const cacheKey = `courriers-sortants:${activeUser.id}`;
-  const [outgoingCouriers, setOutgoingCouriers] = useState<Courier[]>(() => readCached<Courier[]>(cacheKey) ?? []);
-  const [loading, setLoading] = useState(() => readCached<Courier[]>(cacheKey) === null);
+  const [outgoingCouriers, setOutgoingCouriers] = useState<CourierListItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search);
+  const [status, setStatus] = useState<CourierStatus | 'ALL'>('ALL');
+  const [priority, setPriority] = useState<PriorityLevel | 'ALL'>('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<20 | 30 | 50>(20);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingCourier, setEditingCourier] = useState<Courier | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -36,37 +46,54 @@ export default function CourriersSortantsPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const [dispatchId, setDispatchId] = useState<string | null>(null);
+  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
+  const requestRef = useRef(0);
 
   const refresh = useCallback(() => {
+    const requestId = ++requestRef.current;
     setLoading(true);
     setLoadError(null);
-    void listOutgoingCouriers()
-      .then((out) => {
-        setOutgoingCouriers(out);
-        writeCached(cacheKey, out);
+    void listOutgoingCourierItems({ page, pageSize, search: debouncedSearch || undefined, status, priority, dateFrom: dateFrom || undefined, dateTo: dateTo || undefined })
+      .then((result) => {
+        if (requestId !== requestRef.current) return;
+        setOutgoingCouriers(result.items);
+        setTotal(result.total);
+        setTotalPages(result.totalPages);
       })
       .catch((err: unknown) => {
-        setOutgoingCouriers([]);
+        if (requestId !== requestRef.current) return;
         setLoadError(err instanceof Error ? err.message : 'Impossible de charger les courriers sortants.');
       })
-      .finally(() => setLoading(false));
-  }, [cacheKey]);
+      .finally(() => {
+        if (requestId === requestRef.current) setLoading(false);
+      });
+  }, [dateFrom, dateTo, debouncedSearch, page, pageSize, priority, status]);
 
-  useDfmDataRefresh(refresh);
+  useDfmDataRefresh(refresh, [refresh]);
+  useEffect(() => setPage(1), [dateFrom, dateTo, debouncedSearch, pageSize, priority, status]);
 
   const canCreate = can(activeUser, 'courrier.sortant.creer');
   const canDispatch = can(activeUser, 'courrier.sortant.expedier');
   const contextualStatusLabel = (status: Courier['status']) =>
     getCourierDisplayStatus({ courier: { status }, role: activeUser.roleCode });
 
-  const handleOpenModal = (courierToEdit: Courier) => {
+  const handleOpenModal = async (courierToEdit: CourierListItem) => {
+    setDetailLoadingId(courierToEdit.id);
     setFormError(null);
-    setEditingCourier(courierToEdit);
-    setRecipient(courierToEdit.recipientExternal || '');
-    setSubject(courierToEdit.subject);
-    setDocumentDate(courierToEdit.documentDate || new Date().toISOString().slice(0, 10));
-    setDescription(courierToEdit.description || '');
-    setShowEditModal(true);
+    try {
+      const detail = await getCourierById(courierToEdit.id);
+      if (!detail) throw new Error('Courrier introuvable.');
+      setEditingCourier(detail);
+      setRecipient(detail.recipientExternal || '');
+      setSubject(detail.subject);
+      setDocumentDate(detail.documentDate || new Date().toISOString().slice(0, 10));
+      setDescription(detail.description || '');
+      setShowEditModal(true);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Impossible de charger le courrier.');
+    } finally {
+      setDetailLoadingId(null);
+    }
   };
 
   const handleSaveOutgoing = async (e: React.FormEvent) => {
@@ -146,8 +173,28 @@ export default function CourriersSortantsPage() {
         </div>
       )}
 
+      <div className="flex flex-col flex-wrap gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs sm:flex-row">
+        <div className="relative flex-1">
+          <Search className="absolute left-3.5 top-2.5 h-4 w-4 text-slate-400" />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher par numéro, destinataire ou objet…" className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs outline-none focus:border-indigo-500" />
+        </div>
+        <select value={status} onChange={(event) => setStatus(event.target.value as CourierStatus | 'ALL')} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold">
+          <option value="ALL">Tous les statuts</option>
+          <option value="ENREGISTRE">Enregistrés</option>
+          <option value="A_EXAMINER">À examiner</option>
+          <option value="EN_ATTENTE_SIGNATURE">En attente de signature</option>
+          <option value="PRET_EXPEDITION">Prêts à expédier</option>
+          <option value="TERMINE">Terminés</option>
+          <option value="ARCHIVE">Archivés</option>
+        </select>
+        <select value={priority} onChange={(event) => setPriority(event.target.value as PriorityLevel | 'ALL')} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"><option value="ALL">Toutes priorités</option><option value="NORMALE">Normale</option><option value="URGENTE">Urgente</option><option value="TRES_URGENTE">Très urgente</option></select>
+        <input aria-label="Date de début" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+        <input aria-label="Date de fin" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 text-xs" />
+      </div>
+
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden">
-        <table className="w-full text-left text-xs table-fixed">
+        <div className="overflow-x-auto">
+        <table className="min-w-[760px] w-full text-left text-xs table-fixed">
           <thead className="bg-slate-50 text-slate-600 font-semibold text-[10px] uppercase tracking-wider border-b border-slate-100">
             <tr>
               <th className="p-3.5 pl-4 w-44">N° Sortant</th>
@@ -158,10 +205,10 @@ export default function CourriersSortantsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 font-medium">
-            {loading ? (
+            {loading && outgoingCouriers.length === 0 ? (
               <tr>
                 <td colSpan={5} className="p-8 text-center text-slate-400">
-                  Chargement…
+                  <div className="mx-auto h-4 w-48 animate-pulse rounded bg-slate-200" />
                 </td>
               </tr>
             ) : outgoingCouriers.length === 0 ? (
@@ -211,11 +258,11 @@ export default function CourriersSortantsPage() {
                       {editable && (
                         <button
                           type="button"
-                          onClick={() => handleOpenModal(c)}
+                          onClick={() => void handleOpenModal(c)}
                           className="p-1.5 text-slate-400 hover:text-[rgb(79,70,229)] transition-colors rounded-lg hover:bg-slate-100 inline-flex"
                           title="Modifier"
                         >
-                          <Edit2 className="w-4 h-4" />
+                          <Edit2 className={`w-4 h-4 ${detailLoadingId === c.id ? 'animate-pulse' : ''}`} />
                         </button>
                       )}
                       {editable && canDispatch && (
@@ -245,6 +292,18 @@ export default function CourriersSortantsPage() {
             )}
           </tbody>
         </table>
+        </div>
+        <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-slate-500">{loading && outgoingCouriers.length > 0 ? 'Actualisation…' : `${total} courrier${total !== 1 ? 's' : ''}`}</span>
+          <div className="flex items-center gap-2">
+            <label className="text-slate-500">Lignes
+              <select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value) as 20 | 30 | 50)} className="ml-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5"><option value={20}>20</option><option value={30}>30</option><option value={50}>50</option></select>
+            </label>
+            <button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg border px-3 py-1.5 font-semibold disabled:opacity-40">Précédent</button>
+            <span className="min-w-20 text-center text-slate-600">{totalPages === 0 ? 0 : page} / {totalPages}</span>
+            <button type="button" disabled={page >= totalPages || loading} onClick={() => setPage((value) => value + 1)} className="rounded-lg border px-3 py-1.5 font-semibold disabled:opacity-40">Suivant</button>
+          </div>
+        </div>
       </div>
 
       {showEditModal && editingCourier && (

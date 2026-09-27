@@ -6,7 +6,9 @@ import {
   listCourierTypesAction,
   listCouriersToReviewAction,
   listIncomingCouriersAction,
+  listIncomingCourierItemsAction,
   listOutgoingCouriersAction,
+  listOutgoingCourierItemsAction,
   peekNextInternalNumberAction,
   registerIncomingCourierAction,
   registerOutgoingCourierAction,
@@ -30,7 +32,14 @@ import { isSupabaseDataMode } from '@/lib/data-mode';
 import { DfmStore } from '@/lib/mock-store';
 import { filterIncomingCouriersForActor } from '@/lib/courier-visibility';
 import { emitDataChanged } from '@/lib/notify-bus';
-import type { Courier, PriorityLevel } from '@/lib/types';
+import {
+  toCourierListItem,
+  type Courier,
+  type CourierListFilters,
+  type CourierListItem,
+  type PaginatedResult,
+  type PriorityLevel,
+} from '@/lib/types';
 
 /**
  * Les confirmations d'une action effectuée dans son propre menu ne doivent
@@ -201,6 +210,21 @@ export async function recordDirectorDecision(
     return result.data;
   }
   return DfmStore.recordDecision(courierId, data);
+}
+
+export async function listIncomingCourierItems(
+  filters: Omit<CourierListFilters, 'direction'> = {}
+): Promise<PaginatedResult<CourierListItem>> {
+  if (isSupabaseDataMode()) {
+    const result = await listIncomingCourierItemsAction(filters);
+    if (!result.ok) throw new Error(result.error);
+    return result.data;
+  }
+  const rows = filterIncomingCouriersForActor(
+    DfmStore.getCurrentUser(),
+    DfmStore.getCouriers().filter((courier) => courier.direction === 'ENTRANT')
+  );
+  return paginateLocalCourierItems(rows, filters);
 }
 
 export async function updateIncomingCourier(courierId: string, input: {
@@ -385,6 +409,58 @@ export async function dispatchOutgoingCourier(courierId: string): Promise<Courie
   }
   const { createCourierRepository } = await import('@/infrastructure/repositories/factory');
   return createCourierRepository().dispatchOutgoing(DfmStore.getCurrentUser(), courierId);
+}
+
+export async function listOutgoingCourierItems(
+  filters: Omit<CourierListFilters, 'direction'> = {}
+): Promise<PaginatedResult<CourierListItem>> {
+  if (isSupabaseDataMode()) {
+    const result = await listOutgoingCourierItemsAction(filters);
+    if (!result.ok) throw new Error(result.error);
+    return result.data;
+  }
+  return paginateLocalCourierItems(
+    DfmStore.getCouriers().filter((courier) => courier.direction === 'SORTANT'),
+    filters
+  );
+}
+
+function paginateLocalCourierItems(
+  rows: Courier[],
+  filters: Omit<CourierListFilters, 'direction'>
+): PaginatedResult<CourierListItem> {
+  const pageSize = filters.pageSize === 30 || filters.pageSize === 50 ? filters.pageSize : 20;
+  const page = Math.max(1, Math.floor(filters.page ?? 1));
+  const search = filters.search?.trim().toLocaleLowerCase('fr') ?? '';
+  const filtered = rows
+    .filter((courier) => filters.status && filters.status !== 'ALL' ? courier.status === filters.status : true)
+    .filter((courier) => filters.priority && filters.priority !== 'ALL' ? courier.priority === filters.priority : true)
+    .filter((courier) => !filters.dateFrom || courier.documentDate >= filters.dateFrom)
+    .filter((courier) => !filters.dateTo || courier.documentDate <= filters.dateTo)
+    .filter((courier) => filters.archived === undefined || (
+      filters.archived
+        ? courier.status === 'ARCHIVE' || Boolean(courier.closedAt)
+        : courier.status !== 'ARCHIVE' && !courier.closedAt
+    ))
+    .filter((courier) => !filters.assignedUnitId || courier.assignments.some((item) => item.unitId === filters.assignedUnitId))
+    .filter((courier) => !filters.assignedUserId || courier.assignments.some((item) => item.assignedUserId === filters.assignedUserId))
+    .filter((courier) => !search || [
+      courier.internalNumber,
+      courier.externalReference,
+      courier.sender,
+      courier.recipientExternal,
+      courier.subject,
+    ].some((value) => value?.toLocaleLowerCase('fr').includes(search)))
+    .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
+  const total = filtered.length;
+  const from = (page - 1) * pageSize;
+  return {
+    items: filtered.slice(from, from + pageSize).map(toCourierListItem),
+    page,
+    pageSize,
+    total,
+    totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+  };
 }
 
 export async function signOutgoingCourier(

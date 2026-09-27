@@ -518,7 +518,7 @@ function AffectationsContent() {
                         type="submit"
                         className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-bold shadow-2xs hover:bg-emerald-700 text-xs cursor-pointer"
                       >
-                        Terminer l'affectation
+                        Terminer l&apos;affectation
                       </button>
                     </div>
                   </form>

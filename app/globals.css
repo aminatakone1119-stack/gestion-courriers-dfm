@@ -47,6 +47,82 @@ body {
 .dfm-accent-border { border-color: rgb(var(--dfm-accent, 79 70 229)); }
 .dfm-accent-ring { --tw-ring-color: rgb(var(--dfm-accent, 79 70 229)); }
 
+/* Animations du menu principal */
+@keyframes sidebar-enter {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes sidebar-item-enter {
+  from { opacity: 0; transform: translateX(-10px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes sidebar-active-glow {
+  0%, 100% { box-shadow: 0 4px 14px rgb(var(--dfm-accent, 79 70 229) / .22); }
+  50% { box-shadow: 0 6px 20px rgb(var(--dfm-accent, 79 70 229) / .42); }
+}
+
+@keyframes sidebar-overlay-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes page-route-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes navigation-progress {
+  0% { transform: translateX(-100%) scaleX(.28); }
+  55% { transform: translateX(-18%) scaleX(.72); }
+  100% { transform: translateX(35%) scaleX(.9); }
+}
+
+.page-route-enter {
+  animation: page-route-enter .22s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.navigation-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 100;
+  height: 3px;
+  transform-origin: left;
+  background: linear-gradient(90deg, rgb(56 189 248), rgb(var(--dfm-accent, 79 70 229)));
+  box-shadow: 0 1px 8px rgb(var(--dfm-accent, 79 70 229) / .45);
+  animation: navigation-progress 1.1s cubic-bezier(.2, .8, .2, 1) infinite;
+}
+
+.sidebar-nav-item {
+  opacity: 0;
+  animation: sidebar-item-enter .35s cubic-bezier(.16, 1, .3, 1) forwards;
+  transition: color .2s ease, background-color .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+.sidebar-nav-item:hover { transform: translateX(4px); }
+.sidebar-nav-item svg { transition: transform .25s cubic-bezier(.16, 1, .3, 1), color .2s ease; }
+.sidebar-nav-item:hover svg { transform: scale(1.14) rotate(-4deg); }
+.sidebar-nav-item-active { animation: sidebar-item-enter .35s cubic-bezier(.16, 1, .3, 1) forwards, sidebar-active-glow 3s ease-in-out .4s infinite; }
+.sidebar-brand-mark { transition: transform .3s cubic-bezier(.16, 1, .3, 1), box-shadow .3s ease; }
+.sidebar-brand-mark:hover { transform: rotate(-5deg) scale(1.08); box-shadow: 0 6px 18px rgb(59 130 246 / .28); }
+.sidebar-mobile-overlay { animation: sidebar-overlay-enter .25s ease-out both; }
+.sidebar-mobile-drawer { animation: sidebar-enter .35s cubic-bezier(.16, 1, .3, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-nav-item,
+  .sidebar-nav-item-active,
+  .sidebar-mobile-overlay,
+  .sidebar-mobile-drawer,
+  .page-route-enter,
+  .navigation-progress { animation: none !important; opacity: 1; }
+  .sidebar-nav-item,
+  .sidebar-nav-item svg,
+  .sidebar-brand-mark { transition: none !important; }
+  .sidebar-nav-item:hover,
+  .sidebar-nav-item:hover svg,
+  .sidebar-brand-mark:hover { transform: none; }
+}
+
 /* Compatibilité avec les écrans historiques dont l'accent était codé en dur. */
 [class~="bg-[rgb(79,70,229)]"], [class~="bg-brand-600"], [class~="bg-indigo-600"] { background-color: rgb(var(--dfm-accent, 79 70 229)) !important; }
 [class~="text-[rgb(79,70,229)]"], [class~="text-brand-600"], [class~="text-indigo-600"], [class~="text-indigo-700"] { color: rgb(var(--dfm-accent, 79 70 229)) !important; }

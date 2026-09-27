@@ -76,7 +76,7 @@ export default function LoginForm() {
             </div>
           )}
 
-          <form action={formAction} method="post" className="space-y-5">
+          <form action={formAction} className="space-y-5">
             <input type="hidden" name="next" value={nextPath} />
 
             <div className="space-y-2">

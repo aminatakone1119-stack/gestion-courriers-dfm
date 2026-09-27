@@ -204,10 +204,29 @@ export interface CourierListItem {
   closedAt?: string;
   createdAt: string;
   updatedAt: string;
-  documentCount: number;
-  decisionCount: number;
-  assignmentCount: number;
 }
+
+export type CourierListFilters = {
+  page?: number;
+  pageSize?: 20 | 30 | 50;
+  search?: string;
+  direction?: DirectionType;
+  status?: CourierStatus | 'ALL';
+  priority?: PriorityLevel | 'ALL';
+  dateFrom?: string;
+  dateTo?: string;
+  archived?: boolean;
+  assignedUnitId?: string;
+  assignedUserId?: string;
+};
+
+export type PaginatedResult<T> = {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
 
 export function toCourierListItem(courier: Courier): CourierListItem {
   return {
@@ -220,8 +239,6 @@ export function toCourierListItem(courier: Courier): CourierListItem {
     registeredBy: courier.registeredBy, originUnitId: courier.originUnitId,
     currentStep: courier.currentStep, deadline: courier.deadline, closedAt: courier.closedAt,
     createdAt: courier.createdAt, updatedAt: courier.updatedAt,
-    documentCount: courier.documents.length, decisionCount: courier.decisions.length,
-    assignmentCount: courier.assignments.length,
   };
 }
 

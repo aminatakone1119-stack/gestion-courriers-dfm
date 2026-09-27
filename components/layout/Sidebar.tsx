@@ -25,7 +25,8 @@ import {
   Building2,
   Search,
   Clock,
-  Archive
+  Archive,
+  X
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -33,6 +34,7 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  navigatingTo?: string | null;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -40,6 +42,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
+  navigatingTo,
 }) => {
   const pathname = usePathname();
   const activeUser = useCurrentUser();
@@ -221,9 +224,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-900 text-slate-700 border-r border-slate-200/90 dark:border-slate-700 shadow-2xs transition-all duration-300 w-full font-sans">
+    <div className="flex flex-col h-full bg-[#0B1F3A] text-slate-100 border-r border-blue-950 shadow-2xs transition-all duration-300 w-full font-sans">
       {/* Brand & Logo Header (Light styling, NO black background) */}
-      <div className={`h-16 flex items-center justify-between px-4 border-b border-slate-100 shrink-0 ${collapsed ? 'justify-center' : ''}`}>
+      <div className={`h-16 flex items-center justify-between border-b border-white/10 shrink-0 ${collapsed ? 'px-3' : 'px-4'}`}>
         <div className="flex items-center space-x-2.5 overflow-hidden">
           {orgConfig.logoUrl ? (
             /* The organization logo can be a user-provided data or blob URL. */
@@ -231,19 +234,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <img
               src={orgConfig.logoUrl}
               alt="Logo Organisme"
-              className="w-8 h-8 rounded-xl object-contain shrink-0 border border-slate-200"
+              className="sidebar-brand-mark w-8 h-8 rounded-xl object-contain shrink-0 border border-white/20 bg-white"
             />
           ) : (
-            <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 dfm-accent-text flex items-center justify-center font-extrabold text-xs shrink-0 shadow-2xs">
-              <Building2 className="w-4 h-4 dfm-accent-text" />
+            <div className="sidebar-brand-mark w-8 h-8 rounded-xl bg-white/10 border border-white/15 text-blue-200 flex items-center justify-center font-extrabold text-xs shrink-0 shadow-2xs">
+              <Building2 className="w-4 h-4 text-blue-200" />
             </div>
           )}
           {!collapsed && (
             <div className="flex flex-col min-w-0">
-              <span className="font-extrabold text-xs tracking-tight text-slate-900 truncate" title={orgConfig.name}>
+              <span className="font-extrabold text-xs tracking-tight text-white truncate" title={orgConfig.name}>
                 {orgConfig.name}
               </span>
-              <span className="text-[10px] text-slate-400 font-medium truncate" title={orgConfig.subtitle}>
+              <span className="text-[10px] text-blue-200/70 font-medium truncate" title={orgConfig.subtitle}>
                 {orgConfig.subtitle}
               </span>
             </div>
@@ -251,9 +254,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <button
+          type="button"
           onClick={onToggleCollapse}
-          className="hidden md:flex p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+          className="hidden md:flex p-1 rounded-lg text-blue-200/70 hover:text-white hover:bg-white/10 transition-colors"
           title={collapsed ? "Déployer le menu" : "Réduire le menu"}
+          aria-label={collapsed ? "Déployer le menu" : "Réduire le menu"}
+          aria-expanded={!collapsed}
         >
           {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
@@ -261,8 +267,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Single Continuous Navigation List */}
       <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
-        {visibleNavItems.map((item) => {
-          const isActive = isNavigationItemActive(pathname, item.href);
+        {visibleNavItems.map((item, index) => {
+          const isActive = isNavigationItemActive(navigatingTo ?? pathname, item.href);
           const Icon = item.icon;
 
           return (
@@ -270,13 +276,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={item.href}
               href={item.href}
               prefetch
-              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs transition-all group relative ${
+              onClick={onCloseMobile}
+              style={{ animationDelay: `${Math.min(index * 35, 280)}ms` }}
+              className={`sidebar-nav-item flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs transition-all group relative overflow-hidden ${
                 isActive
-                  ? 'dfm-accent-bg text-white font-bold shadow-2xs'
-                  : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100/80 font-medium'
+                  ? 'sidebar-nav-item-active dfm-accent-bg text-white font-bold shadow-2xs'
+                  : 'text-blue-50/85 hover:text-white hover:bg-white/10 font-medium'
               } ${collapsed ? 'justify-center px-0' : ''}`}
             >
-              <Icon className={`w-4 h-4 shrink-0 transition-colors ${isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-700'}`} />
+              <Icon className={`w-4 h-4 shrink-0 transition-colors ${isActive ? 'text-white' : 'text-blue-200/70 group-hover:text-white'}`} />
 
               {!collapsed && (
                 <span className="truncate flex-1">{item.title}</span>
@@ -317,8 +325,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Mobile Drawer Overlay */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={onCloseMobile} />
-          <div className="relative w-60 h-full bg-white z-10">
+          <div className="sidebar-mobile-overlay fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={onCloseMobile} />
+          <div id="mobile-navigation" className="sidebar-mobile-drawer relative w-60 h-full bg-[#0B1F3A] z-10">
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              className="absolute right-2 top-2 z-20 rounded-lg p-2 text-blue-100 hover:bg-white/10 hover:text-white"
+              aria-label="Fermer le menu"
+            >
+              <X className="h-4 w-4" />
+            </button>
             {sidebarContent}
           </div>
         </div>

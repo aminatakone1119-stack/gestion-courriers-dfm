@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<XMI xmi.version="1.1" xmlns:UML="org.omg.xmi.namespace.UML">
+  <XMI.header>
+    <XMI.documentation>
+      <XMI.exporter>DFM-MTFPDS</XMI.exporter>
+      <XMI.exporterVersion>1.0</XMI.exporterVersion>
+      <XMI.notice>Diagramme d'activité UML importable dans SAP PowerDesigner</XMI.notice>
+    </XMI.documentation>
+    <XMI.metamodel xmi.name="UML" xmi.version="1.4"/>
+  </XMI.header>
+  <XMI.content>
+    <UML:Model xmi.id="model_dfdm" name="DFM-MTFPDS" visibility="public" isSpecification="false" isRoot="false" isLeaf="false" isAbstract="false">
+      <UML:Namespace.ownedElement>
+        <UML:ActivityGraph xmi.id="activity_gestion_courrier" name="Gestion d'un courrier" visibility="public" isSpecification="false">
+          <UML:StateMachine.top>
+            <UML:CompositeState xmi.id="etat_principal" name="Traitement du courrier" visibility="public" isSpecification="false" isConcurrent="false">
+              <UML:CompositeState.subvertex>
+                <UML:Pseudostate xmi.id="n_debut" name="Début" visibility="public" isSpecification="false" kind="initial"/>
+
+                <UML:ActionState xmi.id="a_reception" name="Réception et enregistrement du courrier" visibility="public" isSpecification="false" isDynamic="false"/>
+                <UML:ActionState xmi.id="a_transmission" name="Transmission à la Directrice" visibility="public" isSpecification="false" isDynamic="false"/>
+                <UML:ActionState xmi.id="a_examen" name="Examen du courrier" visibility="public" isSpecification="false" isDynamic="false"/>
+                <UML:Pseudostate xmi.id="d_decision" name="Décision de la Directrice" visibility="public" isSpecification="false" kind="choice"/>
+
+                <UML:ActionState xmi.id="a_correction" name="Corriger le courrier" visibility="public" isSpecification="false" isDynamic="false"/>
+                <UML:ActionState xmi.id="a_affectation" name="Affecter le courrier à une unité" visibility="public" isSpecification="false" isDynamic="false"/>
+                <UML:ActionState xmi.id="a_traitement" name="Traiter le courrier" visibility="public" isSpecification="false" isDynamic="false"/>
+                <UML:Pseudostate xmi.id="d_termine" name="Traitement terminé ?" visibility="public" isSpecification="false" kind="choice"/>
+
+                <UML:ActionState xmi.id="a_archivage" name="Archiver le courrier" visibility="public" isSpecification="false" isDynamic="false"/>
+                <UML:ActionState xmi.id="a_classement" name="Rejeter ou classer le courrier" visibility="public" isSpecification="false" isDynamic="false"/>
+                <UML:FinalState xmi.id="n_fin" name="Fin" visibility="public" isSpecification="false"/>
+              </UML:CompositeState.subvertex>
+            </UML:CompositeState>
+          </UML:StateMachine.top>
+
+          <UML:StateMachine.transitions>
+            <UML:Transition xmi.id="t01" name="Réceptionner" visibility="public" isSpecification="false">
+              <UML:Transition.source><UML:StateVertex xmi.idref="n_debut"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_reception"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t02" name="Enregistrer" visibility="public" isSpecification="false">
+              <UML:Transition.source><UML:StateVertex xmi.idref="a_reception"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_transmission"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t03" name="Transmettre" visibility="public" isSpecification="false">
+              <UML:Transition.source><UML:StateVertex xmi.idref="a_transmission"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_examen"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t04" name="Examiner" visibility="public" isSpecification="false">
+              <UML:Transition.source><UML:StateVertex xmi.idref="a_examen"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="d_decision"/></UML:Transition.target>
+            </UML:Transition>
+
+            <UML:Transition xmi.id="t05" name="À corriger" visibility="public" isSpecification="false">
+              <UML:Transition.guard>
+                <UML:Guard xmi.id="g_correction" name="Correction demandée">
+                  <UML:Guard.expression><UML:BooleanExpression xmi.id="e_correction" body="décision = correction"/></UML:Guard.expression>
+                </UML:Guard>
+              </UML:Transition.guard>
+              <UML:Transition.source><UML:StateVertex xmi.idref="d_decision"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_correction"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t06" name="Retransmettre" visibility="public" isSpecification="false">
+              <UML:Transition.source><UML:StateVertex xmi.idref="a_correction"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_transmission"/></UML:Transition.target>
+            </UML:Transition>
+
+            <UML:Transition xmi.id="t07" name="À traiter" visibility="public" isSpecification="false">
+              <UML:Transition.guard>
+                <UML:Guard xmi.id="g_traitement" name="Traitement demandé">
+                  <UML:Guard.expression><UML:BooleanExpression xmi.id="e_traitement" body="décision = imputation"/></UML:Guard.expression>
+                </UML:Guard>
+              </UML:Transition.guard>
+              <UML:Transition.source><UML:StateVertex xmi.idref="d_decision"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_affectation"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t08" name="Prendre en charge" visibility="public" isSpecification="false">
+              <UML:Transition.source><UML:StateVertex xmi.idref="a_affectation"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_traitement"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t09" name="Contrôler" visibility="public" isSpecification="false">
+              <UML:Transition.source><UML:StateVertex xmi.idref="a_traitement"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="d_termine"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t10" name="Non" visibility="public" isSpecification="false">
+              <UML:Transition.guard>
+                <UML:Guard xmi.id="g_non_termine" name="Non terminé">
+                  <UML:Guard.expression><UML:BooleanExpression xmi.id="e_non_termine" body="traitementTerminé = faux"/></UML:Guard.expression>
+                </UML:Guard>
+              </UML:Transition.guard>
+              <UML:Transition.source><UML:StateVertex xmi.idref="d_termine"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_traitement"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t11" name="Oui" visibility="public" isSpecification="false">
+              <UML:Transition.guard>
+                <UML:Guard xmi.id="g_termine" name="Terminé">
+                  <UML:Guard.expression><UML:BooleanExpression xmi.id="e_termine" body="traitementTerminé = vrai"/></UML:Guard.expression>
+                </UML:Guard>
+              </UML:Transition.guard>
+              <UML:Transition.source><UML:StateVertex xmi.idref="d_termine"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_archivage"/></UML:Transition.target>
+            </UML:Transition>
+
+            <UML:Transition xmi.id="t12" name="Rejeter ou classer" visibility="public" isSpecification="false">
+              <UML:Transition.guard>
+                <UML:Guard xmi.id="g_classement" name="Classement ou rejet">
+                  <UML:Guard.expression><UML:BooleanExpression xmi.id="e_classement" body="décision = classement ou rejet"/></UML:Guard.expression>
+                </UML:Guard>
+              </UML:Transition.guard>
+              <UML:Transition.source><UML:StateVertex xmi.idref="d_decision"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="a_classement"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t13" name="Archiver" visibility="public" isSpecification="false">
+              <UML:Transition.source><UML:StateVertex xmi.idref="a_archivage"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="n_fin"/></UML:Transition.target>
+            </UML:Transition>
+            <UML:Transition xmi.id="t14" name="Clôturer" visibility="public" isSpecification="false">
+              <UML:Transition.source><UML:StateVertex xmi.idref="a_classement"/></UML:Transition.source>
+              <UML:Transition.target><UML:StateVertex xmi.idref="n_fin"/></UML:Transition.target>
+            </UML:Transition>
+          </UML:StateMachine.transitions>
+        </UML:ActivityGraph>
+      </UML:Namespace.ownedElement>
+    </UML:Model>
+  </XMI.content>
+</XMI>

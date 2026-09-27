@@ -7,7 +7,14 @@ import { isSupabaseDataMode } from '@/lib/data-mode';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { validateFileUpload } from '@/lib/validators';
 import { canViewIncomingCourier, filterIncomingCouriersForActor } from '@/lib/courier-visibility';
-import type { Courier, PriorityLevel, UserProfile } from '@/lib/types';
+import type {
+  Courier,
+  CourierListFilters,
+  CourierListItem,
+  PaginatedResult,
+  PriorityLevel,
+  UserProfile,
+} from '@/lib/types';
 import type { SupabaseCourierRepository } from '@/infrastructure/repositories/supabase-courier-repository';
 
 export type ActionResult<T> =
@@ -239,6 +246,23 @@ export async function submitCourierToReviewAction(
   }
 }
 
+export async function listIncomingCourierItemsAction(
+  filters: Omit<CourierListFilters, 'direction'> = {}
+): Promise<ActionResult<PaginatedResult<CourierListItem>>> {
+  const ctx = await requireSupabaseActor();
+  if (!ctx.ok) return { ok: false, error: ctx.error };
+  try {
+    assertCan(ctx.actor, 'courrier.entrant.lire');
+    const repo = createCourierRepository(ctx.supabase) as SupabaseCourierRepository;
+    return {
+      ok: true,
+      data: await repo.listCourierItems(ctx.actor, { ...filters, direction: 'ENTRANT' }),
+    };
+  } catch (e) {
+    return { ok: false, error: toErrorMessage(e) };
+  }
+}
+
 export async function updateIncomingCourierAction(
   courierId: string,
   input: {
@@ -437,6 +461,25 @@ export async function dispatchOutgoingCourierAction(
     const repo = createCourierRepository(ctx.supabase);
     const data = await repo.dispatchOutgoing(ctx.actor, courierId);
     return { ok: true, data };
+  } catch (e) {
+    return { ok: false, error: toErrorMessage(e) };
+  }
+}
+
+export async function listOutgoingCourierItemsAction(
+  filters: Omit<CourierListFilters, 'direction'> = {}
+): Promise<ActionResult<PaginatedResult<CourierListItem>>> {
+  const ctx = await requireSupabaseActor();
+  if (!ctx.ok) return { ok: false, error: ctx.error };
+  try {
+    if (!can(ctx.actor, 'courrier.sortant.lire') && !can(ctx.actor, 'signature.appliquer')) {
+      assertCan(ctx.actor, 'courrier.sortant.lire');
+    }
+    const repo = createCourierRepository(ctx.supabase) as SupabaseCourierRepository;
+    return {
+      ok: true,
+      data: await repo.listCourierItems(ctx.actor, { ...filters, direction: 'SORTANT' }),
+    };
   } catch (e) {
     return { ok: false, error: toErrorMessage(e) };
   }

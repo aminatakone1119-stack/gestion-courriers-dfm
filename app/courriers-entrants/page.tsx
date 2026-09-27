@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { deleteIncomingCourier, listIncomingCouriers, submitCourierToReview, updateIncomingCourier } from '@/lib/courier-client';
-import { Courier } from '@/lib/types';
+import { deleteIncomingCourier, getCourierById, listIncomingCourierItems, submitCourierToReview, updateIncomingCourier } from '@/lib/courier-client';
+import { toCourierListItem, type Courier, type CourierListItem, type PriorityLevel } from '@/lib/types';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { FicheInstructionTag } from '@/components/ui/FicheInstructionTag';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -11,8 +11,8 @@ import { useCurrentUser } from '@/contexts/AuthContext';
 import { useDfmDataRefresh } from '@/hooks/use-dfm-data-refresh';
 import { can } from '@/lib/authorization/can';
 import { showError } from '@/lib/ui-feedback';
-import { readCached, writeCached } from '@/lib/client-cache';
 import { getCourierDisplayStatus } from '@/lib/courier-display-status';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import {
   Inbox,
   FilePlus,
@@ -28,13 +28,21 @@ import {
 
 export default function CourriersEntrantsPage() {
   const activeUser = useCurrentUser();
-  const cacheKey = `courriers-entrants:${activeUser.id}`;
-  const [couriers, setCouriers] = useState<Courier[]>(() => readCached<Courier[]>(cacheKey) ?? []);
-  const [loading, setLoading] = useState(() => readCached<Courier[]>(cacheKey) === null);
+  const [couriers, setCouriers] = useState<CourierListItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const debouncedSearch = useDebouncedValue(searchTerm);
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
+  const [priority, setPriority] = useState<PriorityLevel | 'ALL'>('ALL');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<20 | 30 | 50>(20);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [selectedCourier, setSelectedCourier] = useState<Courier | null>(null);
+  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [editSender, setEditSender] = useState('');
   const [editSubject, setEditSubject] = useState('');
@@ -44,25 +52,55 @@ export default function CourriersEntrantsPage() {
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [pendingCourierId, setPendingCourierId] = useState<string | null>(null);
   const [deleteCourierId, setDeleteCourierId] = useState<string | null>(null);
+  const requestRef = useRef(0);
 
   const refresh = useCallback(() => {
+    const requestId = ++requestRef.current;
     setLoading(true);
     setLoadError(null);
-    void listIncomingCouriers()
-      .then((rows) => {
-        setCouriers(rows);
-        writeCached(cacheKey, rows);
-        setSelectedCourier((prev) => (prev ? rows.find((c) => c.id === prev.id) ?? prev : null));
+    void listIncomingCourierItems({
+      page,
+      pageSize,
+      search: debouncedSearch || undefined,
+      status: selectedStatus as Courier['status'] | 'ALL',
+      priority,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+    })
+      .then((result) => {
+        if (requestId !== requestRef.current) return;
+        setCouriers(result.items);
+        setTotal(result.total);
+        setTotalPages(result.totalPages);
       })
       .catch((err: unknown) => {
+        if (requestId !== requestRef.current) return;
         console.error(err);
-        setCouriers([]);
         setLoadError(err instanceof Error ? err.message : 'Impossible de charger les courriers entrants.');
       })
-      .finally(() => setLoading(false));
-  }, [cacheKey]);
+      .finally(() => {
+        if (requestId === requestRef.current) setLoading(false);
+      });
+  }, [dateFrom, dateTo, debouncedSearch, page, pageSize, priority, selectedStatus]);
 
-  useDfmDataRefresh(refresh);
+  useDfmDataRefresh(refresh, [refresh]);
+
+  useEffect(() => setPage(1), [dateFrom, dateTo, debouncedSearch, pageSize, priority, selectedStatus]);
+
+  const openCourier = async (item: CourierListItem, startInEditMode = false) => {
+    setDetailLoadingId(item.id);
+    setLoadError(null);
+    try {
+      const detail = await getCourierById(item.id);
+      if (!detail) throw new Error('Courrier introuvable.');
+      setSelectedCourier(detail);
+      if (startInEditMode) startEditing(detail);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Impossible de charger le courrier.');
+    } finally {
+      setDetailLoadingId(null);
+    }
+  };
 
   const handleRequestSubmitToDirectrice = (id: string) => {
     setPendingCourierId(id);
@@ -79,7 +117,7 @@ export default function CourriersEntrantsPage() {
       receptionDate: selectedCourier.receptionDate, documentDate: selectedCourier.documentDate,
       courierType: selectedCourier.courierType, priority: selectedCourier.priority, confidentiality: selectedCourier.confidentiality,
     });
-    setCouriers((rows) => rows.map((courier) => courier.id === updated.id ? updated : courier));
+    setCouriers((rows) => rows.map((courier) => courier.id === updated.id ? toCourierListItem(updated) : courier));
     setSelectedCourier(updated); setEditing(false);
   };
 
@@ -87,8 +125,7 @@ export default function CourriersEntrantsPage() {
     if (!pendingCourierId) return;
     try {
       const updated = await submitCourierToReview(pendingCourierId);
-      const rows = await listIncomingCouriers();
-      setCouriers(rows);
+      setCouriers((rows) => rows.map((courier) => courier.id === updated.id ? toCourierListItem(updated) : courier));
       if (selectedCourier?.id === pendingCourierId) setSelectedCourier(updated);
     } catch (err: unknown) {
       console.error(err);
@@ -98,18 +135,6 @@ export default function CourriersEntrantsPage() {
       setPendingCourierId(null);
     }
   };
-
-  const filteredCouriers = couriers.filter(c => {
-    const matchesSearch =
-      c.internalNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (c.externalReference && c.externalReference.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      c.sender.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.subject.toLowerCase().includes(searchTerm.toLowerCase());
-
-    const matchesStatus = selectedStatus === 'ALL' || c.status === selectedStatus;
-
-    return matchesSearch && matchesStatus;
-  });
 
   type StatusFilter = { value: string; label: string };
   const statusFiltersByRole: Record<string, StatusFilter[]> = {
@@ -207,14 +232,22 @@ export default function CourriersEntrantsPage() {
           ))}
         </div>
       </div>
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs">
+        <select value={priority} onChange={(event) => setPriority(event.target.value as PriorityLevel | 'ALL')} className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold">
+          <option value="ALL">Toutes priorités</option><option value="NORMALE">Normale</option><option value="URGENTE">Urgente</option><option value="TRES_URGENTE">Très urgente</option>
+        </select>
+        <label className="text-slate-500">Du <input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="ml-1 rounded-xl border border-slate-200 px-3 py-2 text-slate-700" /></label>
+        <label className="text-slate-500">Au <input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="ml-1 rounded-xl border border-slate-200 px-3 py-2 text-slate-700" /></label>
+        {(priority !== 'ALL' || dateFrom || dateTo) && <button type="button" onClick={() => { setPriority('ALL'); setDateFrom(''); setDateTo(''); }} className="rounded-xl px-3 py-2 font-bold text-indigo-700 hover:bg-indigo-50">Réinitialiser</button>}
+      </div>
 
       {/* Table & Detail Split Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Table Column */}
         <div className={selectedCourier ? 'lg:col-span-2' : 'lg:col-span-3'}>
           <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden">
-            <div className="w-full overflow-hidden">
-              <table className="w-full text-left text-xs table-fixed">
+            <div className="w-full overflow-x-auto">
+              <table className="min-w-[920px] w-full text-left text-xs table-fixed">
                 <thead className="bg-slate-50 text-slate-600 font-semibold text-[10px] uppercase tracking-wider border-b border-slate-100">
                   <tr>
                     <th className="p-3.5 pl-4 w-40">N° Interne DFM</th>
@@ -226,23 +259,23 @@ export default function CourriersEntrantsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium">
-                  {loading ? (
+                  {loading && couriers.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-slate-400 text-xs">
-                        Chargement du registre…
+                        <div className="mx-auto h-4 w-48 animate-pulse rounded bg-slate-200" />
                       </td>
                     </tr>
-                  ) : filteredCouriers.length === 0 ? (
+                  ) : couriers.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-slate-400 text-xs">
                         Aucun courrier ne correspond à vos critères.
                       </td>
                     </tr>
                   ) : (
-                    filteredCouriers.map((c) => (
+                    couriers.map((c) => (
                       <tr
                         key={c.id}
-                        onClick={() => setSelectedCourier(c)}
+                        onClick={() => void openCourier(c)}
                         className={`hover:bg-slate-50 cursor-pointer transition-colors ${
                           selectedCourier?.id === c.id ? 'bg-indigo-50/70 font-semibold' : ''
                         }`}
@@ -258,7 +291,7 @@ export default function CourriersEntrantsPage() {
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedCourier(c);
+                              void openCourier(c);
                             }}
                             className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-600 transition-colors"
                             title="Aperçu du dossier"
@@ -269,14 +302,13 @@ export default function CourriersEntrantsPage() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedCourier(c);
-                                startEditing(c);
+                                void openCourier(c, true);
                               }}
                               className="ml-1 p-1.5 rounded-lg hover:bg-indigo-100 text-indigo-600 transition-colors"
                               title="Modifier le courrier"
                               aria-label="Modifier le courrier"
                             >
-                              <Pencil className="w-4 h-4" />
+                              <Pencil className={`w-4 h-4 ${detailLoadingId === c.id ? 'animate-pulse' : ''}`} />
                             </button>
                           )}
                           {['ENREGISTRE', 'REJETE'].includes(c.status) && can(activeUser, 'courrier.entrant.modifier_brouillon') && (
@@ -288,6 +320,19 @@ export default function CourriersEntrantsPage() {
                   )}
                 </tbody>
               </table>
+            </div>
+            <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+              <span className="text-slate-500">{total} courrier{total !== 1 ? 's' : ''}</span>
+              <div className="flex items-center gap-2">
+                <label className="text-slate-500">Lignes
+                  <select value={pageSize} onChange={(event) => setPageSize(Number(event.target.value) as 20 | 30 | 50)} className="ml-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5">
+                    <option value={20}>20</option><option value={30}>30</option><option value={50}>50</option>
+                  </select>
+                </label>
+                <button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => Math.max(1, value - 1))} className="rounded-lg border px-3 py-1.5 font-semibold disabled:opacity-40">Précédent</button>
+                <span className="min-w-20 text-center text-slate-600">{totalPages === 0 ? 0 : page} / {totalPages}</span>
+                <button type="button" disabled={page >= totalPages || loading} onClick={() => setPage((value) => value + 1)} className="rounded-lg border px-3 py-1.5 font-semibold disabled:opacity-40">Suivant</button>
+              </div>
             </div>
           </div>
         </div>

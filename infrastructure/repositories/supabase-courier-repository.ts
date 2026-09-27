@@ -1,7 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { assertCan } from '@/lib/authorization/can';
 import type { Database } from '@/lib/supabase/database.types';
-import type { Assignment, Courier, CourierDocument, UserProfile } from '@/lib/types';
+import type {
+  Assignment,
+  Courier,
+  CourierDocument,
+  CourierListFilters,
+  CourierListItem,
+  PaginatedResult,
+  UserProfile,
+} from '@/lib/types';
 import type {
   CourierRepository,
   RecordDecisionInput,
@@ -13,6 +21,13 @@ import type {
 type Client = SupabaseClient<Database>;
 type CourierRow = Database['public']['Tables']['couriers']['Row'];
 type DocumentRow = Database['public']['Tables']['courier_documents']['Row'];
+
+const COURIER_LIST_COLUMNS = [
+  'id', 'direction', 'internal_number', 'external_reference', 'reception_date',
+  'document_date', 'sender', 'recipient_external', 'subject', 'courier_type',
+  'priority', 'confidentiality', 'status', 'registered_by', 'origin_unit_id',
+  'current_step', 'deadline', 'closed_at', 'created_at', 'updated_at',
+].join(',');
 
 export type AttachDocumentInput = {
   title: string;
@@ -28,6 +43,84 @@ export type AttachDocumentInput = {
  */
 export class SupabaseCourierRepository implements CourierRepository {
   constructor(private readonly client: Client) {}
+
+  async listCourierItems(
+    actor: UserProfile,
+    filters: CourierListFilters = {}
+  ): Promise<PaginatedResult<CourierListItem>> {
+    const pageSize = filters.pageSize === 30 || filters.pageSize === 50 ? filters.pageSize : 20;
+    const page = Math.max(1, Math.floor(filters.page ?? 1));
+    const from = (page - 1) * pageSize;
+    const assignedCourierIds = await this.resolveAssignedCourierIds(actor, filters);
+
+    if (assignedCourierIds && assignedCourierIds.length === 0) {
+      return { items: [], page, pageSize, total: 0, totalPages: 0 };
+    }
+
+    let query = (this.client as any)
+      .from('couriers')
+      .select(COURIER_LIST_COLUMNS, { count: 'exact' });
+
+    if (filters.direction) query = query.eq('direction', filters.direction);
+    if (filters.status && filters.status !== 'ALL') query = query.eq('status', filters.status);
+    if (filters.priority && filters.priority !== 'ALL') query = query.eq('priority', filters.priority);
+    if (filters.dateFrom) query = query.gte('document_date', filters.dateFrom);
+    if (filters.dateTo) query = query.lte('document_date', filters.dateTo);
+    if (filters.archived === true) {
+      query = query.or('status.eq.ARCHIVE,closed_at.not.is.null');
+    } else if (filters.archived === false) {
+      query = query.is('closed_at', null).neq('status', 'ARCHIVE');
+    }
+    if (
+      filters.direction === 'ENTRANT' &&
+      (actor.roleCode === 'DIRECTRICE' || actor.roleCode === 'DFM_ADJOINTE')
+    ) {
+      query = query.neq('status', 'ENREGISTRE');
+    }
+    if (assignedCourierIds) query = query.in('id', assignedCourierIds);
+
+    const search = filters.search?.trim().slice(0, 120).replace(/[(),]/g, ' ');
+    if (search) {
+      query = query.or(
+        `internal_number.ilike.%${search}%,external_reference.ilike.%${search}%,sender.ilike.%${search}%,recipient_external.ilike.%${search}%,subject.ilike.%${search}%`
+      );
+    }
+
+    const { data, error, count } = await query
+      .order('created_at', { ascending: false })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+
+    const total = count ?? 0;
+    return {
+      items: (data ?? []).map(mapCourierListRow),
+      page,
+      pageSize,
+      total,
+      totalPages: total === 0 ? 0 : Math.ceil(total / pageSize),
+    };
+  }
+
+  private async resolveAssignedCourierIds(
+    actor: UserProfile,
+    filters: CourierListFilters
+  ): Promise<string[] | null> {
+    const restrictToActor = filters.direction === 'ENTRANT' && (
+      actor.roleCode === 'CHEF_UNITE' || actor.roleCode === 'AGENT_TRAITEMENT'
+    );
+    if (!restrictToActor && !filters.assignedUnitId && !filters.assignedUserId) return null;
+
+    let query = (this.client as any).from('assignments').select('courier_id');
+    if (restrictToActor) {
+      query = query.or(`unit_id.eq.${actor.unitId},assigned_user_id.eq.${actor.id}`);
+    }
+    if (filters.assignedUnitId) query = query.eq('unit_id', filters.assignedUnitId);
+    if (filters.assignedUserId) query = query.eq('assigned_user_id', filters.assignedUserId);
+    const { data, error } = await query;
+    if (error) throw error;
+    const courierIds = (data ?? []).map((row: { courier_id: string }) => String(row.courier_id));
+    return [...new Set<string>(courierIds)];
+  }
 
   async listCouriers(): Promise<Courier[]> {
     return this.listIncomingCouriers();
@@ -741,6 +834,31 @@ function mapCourierRow(row: CourierRow, documents: CourierDocument[]): Courier {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     closedAt: row.closed_at ?? undefined,
+  };
+}
+
+function mapCourierListRow(row: Record<string, unknown>): CourierListItem {
+  return {
+    id: String(row.id),
+    direction: row.direction as CourierListItem['direction'],
+    internalNumber: String(row.internal_number),
+    externalReference: row.external_reference ? String(row.external_reference) : undefined,
+    receptionDate: row.reception_date ? String(row.reception_date) : '',
+    documentDate: row.document_date ? String(row.document_date) : '',
+    sender: row.sender ? String(row.sender) : '',
+    recipientExternal: row.recipient_external ? String(row.recipient_external) : undefined,
+    subject: String(row.subject),
+    courierType: String(row.courier_type),
+    priority: row.priority as CourierListItem['priority'],
+    confidentiality: row.confidentiality as CourierListItem['confidentiality'],
+    status: row.status as CourierListItem['status'],
+    registeredBy: row.registered_by ? String(row.registered_by) : '',
+    originUnitId: row.origin_unit_id ? String(row.origin_unit_id) : '',
+    currentStep: String(row.current_step ?? ''),
+    deadline: row.deadline ? String(row.deadline) : undefined,
+    closedAt: row.closed_at ? String(row.closed_at) : undefined,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
   };
 }
 

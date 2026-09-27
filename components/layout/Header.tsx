@@ -7,10 +7,10 @@ import { Menu, Search, User, LogOut, ChevronDown } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
 interface HeaderProps {
-  onOpenMobileMenu: () => void;
+  onToggleMenu: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
+export const Header: React.FC<HeaderProps> = ({ onToggleMenu }) => {
   const activeUser = useCurrentUser();
   const { signOut } = useAuth();
   const router = useRouter();
@@ -33,9 +33,10 @@ export const Header: React.FC<HeaderProps> = ({ onOpenMobileMenu }) => {
     <header className="sticky top-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-700 h-16 flex items-center justify-between px-4 sm:px-6 shrink-0 font-sans">
       <div className="flex items-center space-x-4 flex-1 min-w-0">
         <button
-          onClick={onOpenMobileMenu}
-          className="md:hidden p-2 rounded-xl text-slate-700 hover:bg-slate-100 transition-colors"
-          aria-label="Ouvrir le menu"
+          type="button"
+          onClick={onToggleMenu}
+          className="p-2 rounded-xl text-slate-700 hover:bg-slate-100 transition-colors"
+          aria-label="Afficher ou réduire le menu"
         >
           <Menu className="w-5 h-5" />
         </button>
